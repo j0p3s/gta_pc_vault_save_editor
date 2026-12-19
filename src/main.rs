@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 use eframe::egui::{self, Color32, RichText};
-use gta6_editor::{asav, jsav::Jsav, money, slots};
+use gta6_editor::{asav, attrs, cheats, checklist, jsav::Jsav, money, outfits, physique, slots, stats, wardrobe};
 
 const BG: Color32 = Color32::from_rgb(14, 9, 28);
 const PANEL: Color32 = Color32::from_rgb(24, 16, 46);
@@ -11,27 +11,81 @@ const TEAL: Color32 = Color32::from_rgb(70, 220, 210);
 const MUTED: Color32 = Color32::from_rgb(160, 148, 196);
 const GREEN: Color32 = Color32::from_rgb(110, 230, 150);
 const RED: Color32 = Color32::from_rgb(255, 100, 110);
+const EDGE: Color32 = Color32::from_rgb(70, 48, 120);
+
+struct AttrEdit {
+    orig: attrs::Attrs,
+    bars: [i64; 4],
+    skills: i64,
+    fill: bool,
+    /// None when this save keeps no physique or vest record.
+    levels: Option<([i64; 3], [i64; 3])>,
+    /// (in save, wanted) weight level; None when the save keeps none.
+    weight: Option<(i64, i64)>,
+    vest: Option<physique::Vest>,
+    refill: bool,
+    wear: bool,
+    remove_vest: bool,
+}
+
+impl AttrEdit {
+    fn dirty(&self) -> bool {
+        self.bars != self.orig.bars
+            || self.skills > self.orig.skill_min
+            || self.fill
+            || self.refill
+            || self.wear
+            || self.remove_vest
+            || self.levels.is_some_and(|(old, new)| old != new)
+            || self.weight.is_some_and(|(old, new)| old != new)
+    }
+}
+
+struct OutfitEdit {
+    slots: Vec<String>,
+    owned: std::collections::HashSet<u32>,
+    choices: Vec<(usize, usize)>,
+    /// Per listed slot: None keeps it, Some(None) empties it, Some(Some(i)) writes bundled outfit i.
+    picks: Vec<Option<Option<usize>>>,
+}
 
 struct Loaded {
+    stats: Vec<stats::Stat>,
+    stat_query: String,
+    check_query: String,
+    cheats: Vec<cheats::Row>,
+    cheat_pick: Vec<bool>,
+    story_have: bool,
+    story_pick: bool,
+    /// Changed stat values as typed, by (group, row).
+    stat_edits: std::collections::BTreeMap<(usize, usize), String>,
+    outfits: Vec<OutfitEdit>,
     raw: Vec<u8>,
     title: String,
     jsav: Jsav,
     cash: Vec<(money::CashItem, i64)>,
     stash: Vec<(money::StashItem, i64)>,
+    bank: Vec<(money::BankItem, i64)>,
+    check: Vec<(checklist::CheckItem, i64)>,
+    attrs: Vec<AttrEdit>,
+    overall: Option<f32>,
 }
 
 struct App {
     slots: Vec<slots::Slot>,
+    /// In-game title of each slot; autosaves start with "(Autosave)", manual saves do not.
+    titles: Vec<String>,
     sel: usize,
     loaded: Option<Loaded>,
     backups: Vec<slots::Backup>,
     status: (bool, String),
     confirm_restore: Option<usize>,
+    tab: Tab,
 }
 
 impl App {
     fn new() -> App {
-        let mut a = App { slots: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None };
+        let mut a = App { slots: vec![], titles: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None, tab: Tab::Overview };
         a.refresh();
         a
     }
@@ -42,6 +96,13 @@ impl App {
 
     fn refresh(&mut self) {
         self.slots = slots::find_slots(&slots::saves_dir());
+        self.titles = self.slots.iter().map(|s| {
+            std::fs::read(s.folder.join("0"))
+                .ok()
+                .and_then(|raw| asav::decrypt_save(&raw).ok())
+                .map(|d| d.header.title)
+                .unwrap_or_else(|| "unreadable".into())
+        }).collect();
         self.sel = self.sel.min(self.slots.len().saturating_sub(1));
         self.loaded = None;
         self.reload_backups();
@@ -60,7 +121,35 @@ impl App {
         let jsav = Jsav::load(&d.jsav)?;
         let cash = money::scan_cash(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
         let stash = money::scan_stash(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
-        self.loaded = Some(Loaded { raw, title: d.header.title, jsav, cash, stash });
+        let bank = money::scan_bank(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
+        let list = checklist::scan_checklist(&jsav)?;
+        let check = list.items.into_iter().filter(|i| i.editable).map(|c| { let v = c.counter.unwrap_or(0); (c, v) }).collect();
+        let levels = physique::scan_levels(&jsav).ok();
+        let vests = physique::scan_vests(&jsav).ok();
+        let weights = physique::scan_weights(&jsav);
+        let attrs = attrs::scan_attrs(&jsav)?.into_iter().enumerate().map(|(who, a)| AttrEdit {
+            bars: a.bars,
+            skills: a.skill_min,
+            fill: false,
+            levels: levels.map(|l| (l[who], l[who])),
+            weight: weights.map(|w| (w[who], w[who])),
+            vest: vests.as_ref().map(|v| v[who].clone()),
+            refill: false,
+            wear: false,
+            remove_vest: false,
+            orig: a,
+        }).collect();
+        let outfits = (0..2)
+            .map(|who| {
+                let owned = outfits::owned(&jsav, who)?;
+                let slots = outfits::scan_slots(&jsav, who)?;
+                Ok(OutfitEdit { picks: vec![None; slots.len()], choices: outfits::choices(who, &owned), slots, owned })
+            })
+            .collect::<Result<Vec<_>, String>>()
+            .unwrap_or_default();
+        let stats = stats::scan_stats(&jsav)?;
+        let (cheat_rows, story_have) = cheats::scan(&jsav).unwrap_or((vec![], false));
+        self.loaded = Some(Loaded { cheat_pick: vec![false; cheat_rows.len()], cheats: cheat_rows, story_have, story_pick: false, stats, stat_query: String::new(), check_query: String::new(), stat_edits: Default::default(), outfits, raw, title: d.header.title, jsav, cash, stash, bank, check, attrs, overall: list.overall });
         Ok(())
     }
 
@@ -76,6 +165,63 @@ impl App {
         }
         for (item, new) in l.stash.iter().filter(|(c, n)| c.value != *n) {
             money::set_stash(&mut j, item, *new)?;
+        }
+        for (item, new) in l.bank.iter().filter(|(c, n)| c.value != *n) {
+            money::set_bank(&mut j, item, *new)?;
+        }
+        for (item, new) in l.check.iter().filter(|(c, n)| c.counter != Some(*n)) {
+            checklist::set_counter(&mut j, item.key, *new)?;
+        }
+        for (who, e) in l.attrs.iter().enumerate() {
+            for bar in (0..4).filter(|&b| e.bars[b] != e.orig.bars[b]) {
+                attrs::set_bar(&mut j, who, bar, e.bars[bar])?;
+            }
+            if e.skills > e.orig.skill_min {
+                attrs::raise_skills(&mut j, who, e.skills)?;
+            }
+            if e.fill {
+                attrs::fill_meter(&mut j, who)?;
+            }
+            if let Some((old, new)) = e.levels {
+                for level in (0..3).filter(|&l| old[l] != new[l]) {
+                    physique::set_level(&mut j, who, level, new[level])?;
+                }
+            }
+            if let Some((old, new)) = e.weight {
+                if old != new {
+                    physique::set_weight(&mut j, who, new)?;
+                }
+            }
+            if e.remove_vest {
+                physique::remove_vest(&mut j, who)?;
+            } else {
+                if e.wear {
+                    physique::wear_vest(&mut j, who)?;
+                }
+                if e.refill {
+                    physique::fill_armour(&mut j, who)?;
+                }
+            }
+        }
+        for (who, o) in l.outfits.iter().enumerate() {
+            // the clothes first, so the outfits' pieces are owned
+            let pieces: Vec<u32> = o.picks.iter().flatten().flatten().flat_map(|&i| outfits::bundled()[i].4.iter().map(|k| k.0)).collect();
+            if !pieces.is_empty() {
+                wardrobe::grant(&mut j, who, &pieces)?;
+            }
+            for (n, pick) in o.picks.iter().enumerate() {
+                if let Some(pick) = pick {
+                    outfits::set_slot(&mut j, who, n, *pick)?;
+                }
+            }
+        }
+        let want: Vec<u32> = l.cheats.iter().zip(&l.cheat_pick).filter(|(r, &p)| p && !(r.unlocked && r.done)).map(|(r, _)| r.cheat.unlock).collect();
+        if !want.is_empty() || l.story_pick {
+            cheats::unlock(&mut j, &want, l.story_pick).map_err(|e| format!("cheats: {e}"))?;
+        }
+        // last, so a value typed here wins over the other cards
+        for (&at, text) in &l.stat_edits {
+            stats::set_stat(&mut j, at, text).map_err(|e| format!("stats editor: {e}"))?;
         }
         let new0 = asav::encrypt_save(&j.to_bytes()?, &l.raw)?;
         let backup = slots::install(&slot, &l.raw, &new0)?;
@@ -93,32 +239,450 @@ impl App {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Overview,
+    Money,
+    Attributes,
+    Outfits,
+    Stats,
+    Cheats,
+    Checklist,
+    Backups,
+}
+
+const TABS: [(Tab, &str); 8] = [
+    (Tab::Overview, "Overview"),
+    (Tab::Money, "Money"),
+    (Tab::Attributes, "Attributes"),
+    (Tab::Outfits, "Outfits"),
+    (Tab::Stats, "Stats"),
+    (Tab::Cheats, "Cheats"),
+    (Tab::Checklist, "Checklist"),
+    (Tab::Backups, "Backups"),
+];
+
+/// Pending edits per tab, in `TABS` order.
+fn pending(l: &Loaded) -> [usize; 8] {
+    let money = l.cash.iter().filter(|(c, n)| c.value != *n).count()
+        + l.stash.iter().filter(|(c, n)| c.value != *n).count()
+        + l.bank.iter().filter(|(c, n)| c.value != *n).count();
+    let attrs = l.attrs.iter().filter(|e| e.dirty()).count();
+    let outfits = l.outfits.iter().map(|o| o.picks.iter().filter(|p| p.is_some()).count()).sum();
+    let check = l.check.iter().filter(|(c, n)| c.counter != Some(*n)).count();
+    let cheat = l.cheat_pick.iter().filter(|&&p| p).count() + l.story_pick as usize;
+    [0, money, attrs, outfits, l.stat_edits.len(), cheat, check, 0]
+}
+
+const NAMES: [&str; 2] = ["Lucia", "Jason"];
+const TINT: [Color32; 2] = [Color32::from_rgb(255, 120, 190), Color32::from_rgb(90, 200, 255)];
+
+/// Bar that glides to its value.
+fn meter(ui: &mut egui::Ui, id: impl egui::AsIdSalt, frac: f32, color: Color32, text: String) {
+    let id = ui.scope_id().with(id);
+    let f = ui.ctx().animate_value_with_time(id, frac.clamp(0.0, 1.0), 0.25);
+    ui.add(egui::ProgressBar::new(f).fill(color).text(RichText::new(text).small().color(Color32::WHITE)).corner_radius(6).desired_height(16.0));
+}
+
+fn stat_tile(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
+    egui::Frame::new().fill(BG).corner_radius(10).inner_margin(10).show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.label(RichText::new(label).small().color(MUTED));
+            ui.label(RichText::new(value).size(20.0).strong().color(color));
+        });
+    });
+}
+
+fn overview_tab(ui: &mut egui::Ui, l: &mut Loaded, total: usize) {
+    heading(ui, "Overview", "Everything in this save at a glance. Edit in the tabs above, then install.");
+    card(ui, |ui| {
+        ui.label(RichText::new("100% COMPLETION").small().color(MUTED));
+        let o = l.overall.unwrap_or(0.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{o:.2}%")).size(34.0).strong().color(GREEN));
+            ui.vertical(|ui| {
+                ui.add_space(8.0);
+                meter(ui, "ov-complete", o / 100.0, GREEN, String::new());
+            });
+        });
+        let done = l.check.iter().filter(|(c, n)| Some(*n) == c.max).count();
+        note(ui, format!("{done} of {} checklist lines complete", l.check.len()));
+    });
+    ui.columns(2, |cols| {
+        for (w, ui) in cols.iter_mut().enumerate() {
+            card(ui, |ui| {
+                ui.label(RichText::new(NAMES[w].to_uppercase()).size(18.0).strong().color(TINT[w]));
+                ui.add_space(6.0);
+                let cash: i64 = l.cash.iter().filter(|(c, _)| c.inv == w).map(|(_, n)| *n).sum();
+                let stash: i64 = l.stash.iter().filter(|(c, _)| c.inv == w).map(|(_, n)| *n).sum();
+                let bank: i64 = l.bank.iter().filter(|(c, _)| c.inv == w).map(|(_, n)| *n).sum();
+                ui.horizontal_wrapped(|ui| {
+                    stat_tile(ui, "WALLET", format!("${cash}"), ORANGE);
+                    stat_tile(ui, "STASH", format!("${stash}"), ORANGE);
+                    stat_tile(ui, "BANK", format!("${bank}"), TEAL);
+                });
+                if let Some(e) = l.attrs.get(w) {
+                    ui.add_space(6.0);
+                    for (i, (_, label)) in attrs::BARS.iter().enumerate() {
+                        meter(ui, ("ov-bar", w, i), e.bars[i] as f32 / attrs::BAR_MAX as f32, TINT[w], format!("{label} {}", e.bars[i]));
+                    }
+                }
+            });
+        }
+    });
+    card(ui, |ui| {
+        ui.label(RichText::new("QUICK ACTIONS").small().color(MUTED));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Max all money").clicked() {
+                for (c, n) in &mut l.cash { let _ = c; *n = money::CASH_MAX; }
+                for (c, n) in &mut l.stash { *n = c.max; }
+                for (_, n) in &mut l.bank { *n = money::BANK_MAX; }
+            }
+            if ui.button("Max bars and skills").clicked() {
+                for e in &mut l.attrs {
+                    e.bars = [attrs::BAR_MAX; 4];
+                    e.skills = attrs::SKILL_MAX;
+                }
+            }
+            if ui.button("Complete checklist").clicked() {
+                for (c, n) in &mut l.check { *n = c.max.unwrap_or(*n); }
+            }
+        });
+        ui.add_space(4.0);
+        if total == 0 {
+            note(ui, "No pending changes.");
+        } else {
+            ui.label(RichText::new(format!("{total} pending change(s), press Install below to write them.")).color(TEAL));
+        }
+    });
+}
+
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new().fill(CARD).corner_radius(14).inner_margin(16).stroke(egui::Stroke::new(1.0, Color32::from_rgb(70, 48, 120))).show(ui, |ui| {
+    egui::Frame::new().fill(CARD).corner_radius(14).inner_margin(16).stroke(egui::Stroke::new(1.0, EDGE)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });
     ui.add_space(10.0);
 }
 
+fn heading(ui: &mut egui::Ui, title: &str, hint: &str) {
+    ui.label(RichText::new(title).size(20.0).strong().color(Color32::WHITE));
+    if !hint.is_empty() {
+        ui.label(RichText::new(hint).color(MUTED));
+    }
+    ui.add_space(8.0);
+}
+
+fn note(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.label(RichText::new(text.into()).small().color(MUTED));
+}
+
 fn accent_button(text: &str, color: Color32) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).strong().color(Color32::BLACK)).fill(color).corner_radius(10).min_size(egui::vec2(0.0, 34.0))
+}
+
+/// Slider with quick-set buttons and the value stored in the save.
+fn money_row(ui: &mut egui::Ui, new: &mut i64, saved: i64, max: i64, presets: &[i64]) {
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(60.0);
+        ui.add(egui::Slider::new(new, 0..=max).prefix("$"));
+    });
+    ui.horizontal_wrapped(|ui| {
+        for &v in presets {
+            if ui.small_button(if v == max { "MAX".to_string() } else { format!("{v}") }).clicked() {
+                *new = v;
+            }
+        }
+        let t = if *new != saved { format!("in save ${saved}  ->  ${new}") } else { format!("in save ${saved}") };
+        ui.label(RichText::new(t).small().color(if *new != saved { TEAL } else { MUTED }));
+    });
+}
+
+fn money_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Money", "Wallet cash, safehouse stash and BuckMe bank accounts for each character.");
+    if l.cash.is_empty() {
+        note(ui, "No cash row: the game stores none while cash is 0. Pick up cash in-game, save, then load again.");
+    }
+    ui.columns(2, |cols| {
+        for (w, ui) in cols.iter_mut().enumerate() {
+            card(ui, |ui| {
+                ui.label(RichText::new(NAMES[w].to_uppercase()).size(18.0).strong().color(TINT[w]));
+                for (item, new) in l.cash.iter_mut().filter(|(c, _)| c.inv == w) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("WALLET CASH").small().color(MUTED));
+                    money_row(ui, new, item.value, money::CASH_MAX, &[0, 5000, money::CASH_MAX]);
+                }
+                for (item, new) in l.stash.iter_mut().filter(|(c, _)| c.inv == w) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("SAFEHOUSE STASH  (boxes of $20,000)").small().color(MUTED));
+                    let max = item.max;
+                    money_row(ui, new, item.value, max, &[0, 100000, max]);
+                }
+                for (item, new) in l.bank.iter_mut().filter(|(c, _)| c.inv == w) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("BUCKME {}", if item.savings { "SAVINGS" } else { "CHECKING" })).small().color(MUTED));
+                    money_row(ui, new, item.value, money::BANK_MAX, &[0, 100000, money::BANK_MAX]);
+                }
+            });
+        }
+    });
+}
+
+fn attributes_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Attributes", "Capacity bars, skills, special meter, body levels and body armour.");
+    ui.columns(2, |cols| {
+        for (who, (e, ui)) in l.attrs.iter_mut().zip(cols.iter_mut()).enumerate() {
+            ui.style_mut().spacing.slider_width = 110.0;
+            card(ui, |ui| {
+                ui.label(RichText::new(e.orig.name.to_uppercase()).size(18.0).strong().color(TINT[who.min(1)]));
+                ui.add_space(4.0);
+                for (i, (_, label)) in attrs::BARS.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Slider::new(&mut e.bars[i], 0..=attrs::BAR_MAX).text(*label));
+                        if ui.small_button("MAX").clicked() {
+                            e.bars[i] = attrs::BAR_MAX;
+                        }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    ui.add(egui::Slider::new(&mut e.skills, 1..=attrs::SKILL_MAX).text("skills (raise only)"));
+                    if ui.small_button("MAX").clicked() {
+                        e.skills = attrs::SKILL_MAX;
+                    }
+                });
+                ui.checkbox(&mut e.fill, "fill special meter");
+                if let Some((_, new)) = &mut e.levels {
+                    ui.add_space(4.0);
+                    for (i, label) in physique::LEVEL_LABELS.iter().enumerate() {
+                        // the game's menu counts these from 1
+                        let mut shown = new[i] + 1;
+                        if ui.add(egui::Slider::new(&mut shown, 1..=physique::level_max(who, i) + 1).text(format!("{label} level"))).changed() {
+                            new[i] = shown - 1;
+                        }
+                    }
+                }
+                let top = e.levels.is_some_and(|(_, n)| n[0] >= physique::level_max(who, 0));
+                if let Some((_, w)) = &mut e.weight {
+                    let mut shown = if top { 1 } else { *w + 1 };
+                    if ui.add_enabled(!top, egui::Slider::new(&mut shown, 1..=4).text("weight level")).changed() {
+                        *w = shown - 1;
+                    }
+                    note(ui, if top { "Top strength keeps weight at 1 in the game." } else { "1 is the slimmest." });
+                }
+                if let Some(v) = &e.vest {
+                    ui.add_space(4.0);
+                    if !v.owned {
+                        note(ui, "No body armour owned. Buy a vest in-game first.");
+                    } else {
+                        let keep = !e.remove_vest;
+                        ui.add_enabled(keep, egui::Checkbox::new(&mut e.refill, "full vest armour"));
+                        ui.add_enabled(keep && v.can_wear(), egui::Checkbox::new(&mut e.wear, "wear the vest (experimental)"));
+                        ui.checkbox(&mut e.remove_vest, "remove body armour (lets you buy a new vest and pick its colour)");
+                        note(ui, format!("vest: {}, armour {} of {}", if v.worn { "worn" } else { "not worn" }, v.armour, v.max));
+                    }
+                }
+                ui.add_space(4.0);
+                note(ui, format!("in save: bars {:?}, lowest skill {}, meter {}", e.orig.bars, e.orig.skill_min, e.orig.meter));
+            });
+        }
+    });
+}
+
+fn outfits_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Outfits", "Installing adds an outfit's missing clothes to the wardrobe. \"not ownable\" pieces are no wardrobe item; the game may drop them.");
+    for (who, o) in l.outfits.iter_mut().enumerate() {
+        card(ui, |ui| {
+            ui.label(RichText::new(["LUCIA", "JASON"][who]).size(16.0).strong().color(ORANGE));
+            ui.add_space(4.0);
+            let label = |i: usize| {
+                let r = &outfits::bundled()[i];
+                let lacking: Vec<u32> = r.4.iter().map(|k| k.0).filter(|g| !o.owned.contains(g)).collect();
+                let adds = lacking.iter().filter(|&&g| wardrobe::can_grant(who, g)).count();
+                match (adds, lacking.len() - adds) {
+                    (0, 0) => format!("{} - owned", r.1),
+                    (a, 0) => format!("{} - adds {a}", r.1),
+                    (a, n) => format!("{} - adds {a}, {n} not ownable", r.1),
+                }
+            };
+            for n in 0..o.slots.len() {
+                let shown = match o.picks[n] {
+                    None => format!("keep: {}", o.slots[n]),
+                    Some(None) => "empty the slot".into(),
+                    Some(Some(i)) => label(i),
+                };
+                egui::ComboBox::from_id_salt(("outfit", who, n)).width(ui.available_width().min(520.0)).selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut o.picks[n], None, format!("keep: {}", o.slots[n]));
+                    ui.selectable_value(&mut o.picks[n], Some(None), "empty the slot");
+                    for &(i, _) in &o.choices {
+                        ui.selectable_value(&mut o.picks[n], Some(Some(i)), label(i));
+                    }
+                });
+            }
+        });
+    }
+}
+
+fn stats_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Stats", "Edit any stat in the save by name. Applied last on install, so it overrides the other tabs.");
+    card(ui, |ui| {
+        ui.add(egui::TextEdit::singleline(&mut l.stat_query).hint_text("search by name or owner, e.g. money charlucia").desired_width(ui.available_width()));
+        let words: Vec<String> = l.stat_query.to_lowercase().split_whitespace().map(String::from).collect();
+        if words.is_empty() {
+            note(ui, format!("{} stats. Type to search.", l.stats.len()));
+        } else {
+            let hits: Vec<&stats::Stat> = l.stats.iter().filter(|s| {
+                let t = format!("{} {}", s.name, s.owner).to_lowercase();
+                words.iter().all(|w| t.contains(w))
+            }).collect();
+            note(ui, format!("{} matches{}", hits.len(), if hits.len() > 100 { ", first 100 shown" } else { "" }));
+            ui.add_space(4.0);
+            for s in hits.into_iter().take(100) {
+                let mut text = l.stat_edits.get(&s.at).cloned().unwrap_or_else(|| s.value.clone());
+                ui.horizontal(|ui| {
+                    if ui.add(egui::TextEdit::singleline(&mut text).id_salt(("stat", s.at)).desired_width(110.0)).changed() {
+                        if text == s.value {
+                            l.stat_edits.remove(&s.at);
+                        } else {
+                            l.stat_edits.insert(s.at, text.clone());
+                        }
+                    }
+                    ui.label(RichText::new(&s.name).strong());
+                    ui.label(RichText::new(format!("{}  {}", s.owner, s.kind)).small().color(MUTED));
+                    if let Err(e) = stats::token(s.kind, &text) {
+                        ui.colored_label(PINK, e);
+                    }
+                });
+            }
+        }
+        if !l.stat_edits.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{} stat(s) changed", l.stat_edits.len())).color(TEAL));
+                if ui.button("Discard stat changes").clicked() {
+                    l.stat_edits.clear();
+                }
+            });
+        }
+    });
+}
+
+fn cheats_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Cheats", "Unlocks story-mode cheats. In game: press up for the phone, hold L1 + R1, then press the buttons.");
+    if l.cheats.is_empty() {
+        card(ui, |ui| note(ui, "This save has no cheat unlock lists."));
+        return;
+    }
+    card(ui, |ui| {
+        let open = l.cheats.iter().filter(|r| !(r.unlocked && r.done)).count();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{} of {} unlocked", l.cheats.len() - open, l.cheats.len())).size(18.0).strong().color(GREEN));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(open > 0, accent_button("Unlock all", TEAL)).clicked() {
+                    for (r, p) in l.cheats.iter().zip(&mut l.cheat_pick) {
+                        *p = !(r.unlocked && r.done);
+                    }
+                }
+                if ui.button("Clear").clicked() {
+                    l.cheat_pick.iter_mut().for_each(|p| *p = false);
+                    l.story_pick = false;
+                }
+            });
+        });
+        ui.add_enabled(!l.story_have, egui::Checkbox::new(&mut l.story_pick, "usable before the story ends"));
+        if l.story_have {
+            note(ui, "already set in this save");
+        }
+    });
+    card(ui, |ui| {
+        egui::Grid::new("cheat-grid").num_columns(3).spacing([18.0, 6.0]).striped(true).show(ui, |ui| {
+            for (r, p) in l.cheats.iter().zip(&mut l.cheat_pick) {
+                if r.unlocked && r.done {
+                    ui.label(RichText::new(format!("  {}", r.cheat.name)).color(GREEN));
+                    ui.label(RichText::new(r.cheat.buttons).small().color(MUTED));
+                    ui.label(RichText::new("unlocked").small().color(GREEN));
+                } else {
+                    ui.checkbox(p, r.cheat.name);
+                    ui.label(RichText::new(r.cheat.buttons).small().color(MUTED));
+                    ui.label(RichText::new(if r.unlocked { "unlock half set" } else { "locked" }).small().color(ORANGE));
+                }
+                ui.end_row();
+            }
+        });
+    });
+}
+
+fn checklist_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "100% Checklist", "");
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            if let Some(o) = l.overall {
+                ui.label(RichText::new(format!("{o:.2}%")).size(28.0).strong().color(GREEN));
+                ui.label(RichText::new("completion in save (story is not editable here)").color(MUTED));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(accent_button("Complete every line", TEAL)).clicked() {
+                    for (c, n) in &mut l.check {
+                        *n = c.max.unwrap_or(*n);
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        ui.add(egui::TextEdit::singleline(&mut l.check_query).hint_text("filter lines, e.g. stunt").desired_width(ui.available_width()));
+    });
+    let q = l.check_query.to_lowercase();
+    let mut i = 0;
+    while i < l.check.len() {
+        let section = l.check[i].0.section;
+        let mut j = i;
+        while j < l.check.len() && l.check[j].0.section == section {
+            j += 1;
+        }
+        let done = l.check[i..j].iter().filter(|(c, n)| Some(*n) == c.max).count();
+        let any = l.check[i..j].iter().any(|(c, _)| q.is_empty() || c.label.to_lowercase().contains(&q));
+        if any {
+            let color = if done == j - i { GREEN } else { ORANGE };
+            egui::CollapsingHeader::new(RichText::new(format!("{section}   {done}/{}", j - i)).size(15.0).strong().color(color))
+                .id_salt(("sec", section))
+                .open(if q.is_empty() { None } else { Some(true) })
+                .show(ui, |ui| {
+                    for (item, new) in l.check[i..j].iter_mut().filter(|(c, _)| q.is_empty() || c.label.to_lowercase().contains(&q)) {
+                        let max = item.max.unwrap_or(0);
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Slider::new(new, 0..=max).text(item.label));
+                            if ui.small_button("MAX").clicked() {
+                                *new = max;
+                            }
+                        });
+                    }
+                });
+        }
+        i = j;
+    }
+    ui.add_space(10.0);
+    note(ui, "The game rebuilds these from its own item lists when it next saves; lines it tracks by items (cards, WAiNK, styles, underwater, magazines) are not editable.");
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let mut action: Option<&str> = None;
-        egui::Panel::left("slots").exact_size(230.0).frame(egui::Frame::new().fill(PANEL).inner_margin(16)).show(ui, |ui| {
-            ui.label(RichText::new("VICE VAULT").size(26.0).strong().color(PINK));
+        let counts = self.loaded.as_ref().map(pending).unwrap_or([0; 8]);
+        let total: usize = counts.iter().sum();
+
+        egui::Panel::left("slots").exact_size(240.0).frame(egui::Frame::new().fill(PANEL).inner_margin(16)).show(ui, |ui| {
+            ui.label(RichText::new("VICE VAULT").size(28.0).strong().color(PINK));
             ui.label(RichText::new("GTA VI save editor").color(MUTED));
-            ui.add_space(18.0);
+            ui.add_space(20.0);
             ui.label(RichText::new("SAVE SLOTS").small().color(MUTED));
             ui.add_space(4.0);
             let mut clicked = None;
             for (i, s) in self.slots.iter().enumerate() {
                 let sel = i == self.sel;
-                let t = RichText::new(format!("{}   v{}", s.name, s.version)).size(15.0).color(if sel { Color32::BLACK } else { Color32::WHITE });
-                let b = egui::Button::new(t).fill(if sel { ORANGE } else { CARD }).corner_radius(10).min_size(egui::vec2(ui.available_width(), 34.0));
+                let (fg, sub) = if sel { (Color32::BLACK, Color32::from_rgb(60, 36, 10)) } else { (Color32::WHITE, MUTED) };
+                let mut job = egui::text::LayoutJob::default();
+                job.append(&format!("{}\n", self.titles[i]), 0.0, egui::TextFormat { color: fg, font_id: egui::FontId::proportional(15.0), ..Default::default() });
+                job.append(&format!("{}  v{}", s.name, s.version), 0.0, egui::TextFormat { color: sub, font_id: egui::FontId::proportional(11.0), ..Default::default() });
+                let b = egui::Button::new(job).fill(if sel { ORANGE } else { CARD }).corner_radius(10).min_size(egui::vec2(ui.available_width(), 46.0));
                 if ui.add(b).clicked() {
                     clicked = Some(i);
                 }
@@ -128,101 +692,106 @@ impl eframe::App for App {
                 self.loaded = None;
                 self.reload_backups();
             }
-            ui.add_space(12.0);
+            ui.add_space(8.0);
             if ui.add(egui::Button::new("Rescan folders").corner_radius(10).min_size(egui::vec2(ui.available_width(), 30.0))).clicked() {
                 action = Some("refresh");
             }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                note(ui, "Close the game and launcher before installing.");
+            });
         });
-        egui::Panel::bottom("status").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(16, 10))).show(ui, |ui| {
-            let (ok, m) = &self.status;
-            ui.label(RichText::new(m).color(if *ok { GREEN } else { RED }));
+
+        egui::Panel::bottom("bar").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(20, 12))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (ok, m) = &self.status;
+                ui.label(RichText::new(if m.is_empty() { "Ready." } else { m }).color(if m.is_empty() { MUTED } else if *ok { GREEN } else { RED }));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.loaded.is_some() {
+                        let label = if total == 0 { "Install into the game".to_string() } else { format!("Install {total} change{}", if total == 1 { "" } else { "s" }) };
+                        if ui.add_enabled(total > 0, accent_button(&label, PINK)).on_hover_text("Makes a backup first").clicked() {
+                            action = Some("apply");
+                        }
+                    }
+                });
+            });
         });
+
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(20)).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let slot_name = self.slots.get(self.sel).map(|s| s.name.clone());
-                let Some(slot_name) = slot_name else {
-                    ui.label(RichText::new("No save slots found.").size(18.0).color(MUTED));
-                    return;
-                };
-                card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&slot_name).size(22.0).strong());
-                            let t = self.loaded.as_ref().map(|l| l.title.clone()).unwrap_or_else(|| "Not loaded".into());
-                            ui.label(RichText::new(t).color(MUTED));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(accent_button("Load slot", TEAL)).clicked() {
-                                action = Some("load");
-                            }
-                        });
-                    });
+            let slot_name = self.slots.get(self.sel).map(|s| s.name.clone());
+            let Some(slot_name) = slot_name else {
+                ui.label(RichText::new("No save slots found.").size(18.0).color(MUTED));
+                return;
+            };
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(&self.titles[self.sel]).size(22.0).strong());
+                    ui.label(RichText::new(format!("{slot_name}   {}", self.loaded.as_ref().map_or("not loaded", |l| l.title.as_str()))).small().color(MUTED));
                 });
-                if let Some(l) = &mut self.loaded {
-                    card(ui, |ui| {
-                        ui.label(RichText::new("CASH").small().color(MUTED));
-                        if l.cash.is_empty() {
-                            ui.label("No cash row in this save: the game stores none while cash is 0. Pick up some cash in-game, save, then load again.");
-                        }
-                        for (item, new) in &mut l.cash {
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(if item.inv == 0 { "Lucia" } else { "Jason" }).size(18.0).strong().color(ORANGE));
-                            ui.horizontal(|ui| {
-                                ui.add(egui::Slider::new(new, 0..=money::CASH_MAX).text("$"));
-                                for v in [0, 1000, 5000, 10000, money::CASH_MAX] {
-                                    if ui.button(if v == money::CASH_MAX { "MAX".to_string() } else { format!("{v}") }).clicked() {
-                                        *new = v;
-                                    }
-                                }
-                            });
-                            ui.label(RichText::new(format!("in save: ${}", item.value)).small().color(MUTED));
-                        }
-                    });
-                    card(ui, |ui| {
-                        ui.label(RichText::new("SAFEHOUSE STASH").small().color(MUTED));
-                        if l.stash.is_empty() {
-                            ui.label("No stash found in this save.");
-                        }
-                        for (item, new) in &mut l.stash {
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(if item.inv == 0 { "Lucia" } else { "Jason" }).size(18.0).strong().color(ORANGE));
-                            ui.horizontal(|ui| {
-                                ui.add(egui::Slider::new(new, 0..=item.max).text("$"));
-                                for v in [0, 20000, 100000, item.max] {
-                                    if ui.button(if v == item.max { "MAX".to_string() } else { format!("{v}") }).clicked() {
-                                        *new = v;
-                                    }
-                                }
-                            });
-                            ui.label(RichText::new(format!("in save: ${}   (boxes of $20,000)", item.value)).small().color(MUTED));
-                        }
-                    });
-                    let dirty = l.cash.iter().any(|(c, n)| c.value != *n) || l.stash.iter().any(|(c, n)| c.value != *n);
-                    if ui.add_enabled(dirty, accent_button("Install into the game  (makes a backup)", PINK)).clicked() {
-                        action = Some("apply");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if self.loaded.is_some() { "Reload slot" } else { "Load slot" };
+                    if ui.add(accent_button(label, TEAL)).clicked() {
+                        action = Some("load");
                     }
-                    ui.add_space(14.0);
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                for (i, (t, name)) in TABS.iter().enumerate() {
+                    if self.loaded.is_none() && *t != Tab::Backups {
+                        continue;
+                    }
+                    let on = self.tab == *t;
+                    let text = if counts[i] > 0 { format!("{name}  ({})", counts[i]) } else { name.to_string() };
+                    let fade = ui.ctx().animate_bool_with_time(ui.scope_id().with(("tab", i)), on, 0.15);
+                    let b = egui::Button::new(RichText::new(text).strong().color(if on { Color32::BLACK } else { Color32::WHITE })).fill(CARD.lerp_to_gamma(PINK, fade)).corner_radius(18).min_size(egui::vec2(0.0, 30.0));
+                    if ui.add(b).clicked() {
+                        self.tab = *t;
+                    }
                 }
-                card(ui, |ui| {
-                    ui.label(RichText::new("BACKUPS").small().color(MUTED));
-                    if self.backups.is_empty() {
-                        ui.label(RichText::new("None yet.").color(MUTED));
+            });
+            ui.add_space(8.0);
+            let tab = if self.loaded.is_none() { Tab::Backups } else { self.tab };
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.style_mut().spacing.slider_width = 240.0;
+                if self.loaded.is_none() {
+                    card(ui, |ui| {
+                        note(ui, "Pick a slot on the left and press Load slot. The slot without \"(Autosave)\" is the one the load menu shows.");
+                    });
+                }
+                if let Some(l) = &mut self.loaded {
+                    match tab {
+                        Tab::Overview => overview_tab(ui, l, total),
+                        Tab::Money => money_tab(ui, l),
+                        Tab::Attributes => attributes_tab(ui, l),
+                        Tab::Outfits => outfits_tab(ui, l),
+                        Tab::Stats => stats_tab(ui, l),
+                        Tab::Cheats => cheats_tab(ui, l),
+                        Tab::Checklist => checklist_tab(ui, l),
+                        Tab::Backups => {}
                     }
-                    for (i, b) in self.backups.iter().enumerate().take(8) {
-                        ui.horizontal(|ui| {
-                            ui.label(&b.name);
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if self.confirm_restore == Some(i) {
-                                    if ui.add(accent_button("Confirm restore", RED)).clicked() {
-                                        action = Some("restore");
+                }
+                if tab == Tab::Backups {
+                    heading(ui, "Backups", "Every install first copies the slot to Documents\\gta6-save-backups.");
+                    card(ui, |ui| {
+                        if self.backups.is_empty() {
+                            ui.label(RichText::new("None yet.").color(MUTED));
+                        }
+                        for (i, b) in self.backups.iter().enumerate().take(8) {
+                            ui.horizontal(|ui| {
+                                ui.label(&b.name);
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if self.confirm_restore == Some(i) {
+                                        if ui.add(accent_button("Confirm restore", RED)).clicked() {
+                                            action = Some("restore");
+                                        }
+                                    } else if ui.button("Restore").clicked() {
+                                        self.confirm_restore = Some(i);
                                     }
-                                } else if ui.button("Restore").clicked() {
-                                    self.confirm_restore = Some(i);
-                                }
+                                });
                             });
-                        });
-                    }
-                });
+                        }
+                    });
+                }
             });
         });
         match action {
@@ -249,7 +818,7 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 620.0]).with_min_inner_size([700.0, 480.0]).with_title("Vice Vault"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vice Vault"),
         ..Default::default()
     };
     eframe::run_native("Vice Vault", opts, Box::new(|cc| {

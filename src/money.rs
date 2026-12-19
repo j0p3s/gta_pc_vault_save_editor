@@ -4,7 +4,7 @@ use crate::jsav::{name_hash, Jsav};
 use serde_json::Value;
 
 const SEC_INV: u32 = 0xd3f59a5e;
-const SEC_STAT: u32 = 0x0635cbd9;
+pub(crate) const SEC_STAT: u32 = 0x0635cbd9;
 pub const CASH_MAX: i64 = 20000;
 const MONEY_ITEM: &str = "currency_cash";
 const CASH_SLOT: &str = "slotid_currency_cash_20000";
@@ -27,6 +27,10 @@ const K_STAT_NAMES: &str = "$0x50983a95";
 const USUAL_CASH: usize = 265;
 const USUAL_COMBINED: usize = 274;
 const USUAL_STASH: usize = 266;
+const USUAL_BANK: usize = 262;
+const USUAL_SAVINGS: usize = 275;
+/// Highest balance the editor writes to a bank account (the game's own limit is not known).
+pub const BANK_MAX: i64 = 9_999_999;
 
 #[derive(Clone, Debug)]
 pub struct CashItem {
@@ -55,7 +59,7 @@ fn data(v: Option<&Value>) -> Vec<i64> {
     a.map(|a| a.iter().map(|x| x.as_i64().unwrap_or(i64::MIN)).collect()).unwrap_or_default()
 }
 
-fn find(h: &[u8], n: &[u8], from: usize) -> Result<usize, String> {
+pub(crate) fn find(h: &[u8], n: &[u8], from: usize) -> Result<usize, String> {
     h.get(from..)
         .and_then(|s| s.windows(n.len()).position(|w| w == n))
         .map(|p| p + from)
@@ -104,10 +108,24 @@ fn account_rows(v: &Inv) -> Vec<usize> {
     seen
 }
 
+/// `CashItem::idx` of a wallet that has its money box but no cash in it yet; `set_cash` creates the row.
+pub const NO_ROW: usize = usize::MAX;
+/// The wallet's root item (slot `slotid_banks`), the same in both inventories.
+const WALLET: i64 = 0x7b78a969;
+
+/// The empty wallet's money box in inventory `v`, if its wallet holds no cash row.
+fn empty_wallet_box(v: &Inv) -> Option<i64> {
+    let (banks, boxslot) = (name_hash(BANKS_SLOT) as i64, name_hash(BOX_SLOT) as i64);
+    let root = (0..v.item.len()).find(|&r| v.item[r] == WALLET && v.slot[r] == banks)?;
+    let bx = children(v, root).into_iter().find(|&r| v.slot[r] == boxslot)?;
+    children(v, bx).is_empty().then(|| v.guid[bx])
+}
+
 pub fn scan_cash(j: &Jsav) -> Result<Vec<CashItem>, String> {
     let (money, cash) = (name_hash(MONEY_ITEM) as i64, name_hash(CASH_SLOT) as i64);
     let mut out = vec![];
-    for (n, v) in inventories(&j.secs[j.sec(SEC_INV)?])?.iter().enumerate() {
+    let invs = inventories(&j.secs[j.sec(SEC_INV)?])?;
+    for (n, v) in invs.iter().enumerate() {
         if v.qty.is_empty() {
             continue;
         }
@@ -116,6 +134,12 @@ pub fn scan_cash(j: &Jsav) -> Result<Vec<CashItem>, String> {
             if v.item.get(k) == Some(&money) && !seen.contains(&k) && v.slot.get(k) == Some(&cash) {
                 out.push(CashItem { inv: n, idx: k, value: q });
             }
+        }
+    }
+    // empty wallets last, so the real rows keep their places
+    for (n, v) in invs.iter().enumerate().take(2) {
+        if !out.iter().any(|c| c.inv == n) && empty_wallet_box(v).is_some() {
+            out.push(CashItem { inv: n, idx: NO_ROW, value: 0 });
         }
     }
     Ok(out)
@@ -193,6 +217,11 @@ impl Stats {
 
     /// Moves every row of `rows` that equals `old` to `nv`, then the combined stat (274) by the same amount.
     fn mirror(&mut self, j: &mut Jsav, rows: Vec<usize>, inv: usize, old: i64, nv: i64) -> Result<(), String> {
+        self.mirror_in(j, rows, inv, old, nv, true)
+    }
+
+    /// Like `mirror`; `combined` says whether the stat is part of the combined stat (savings is not).
+    fn mirror_in(&mut self, j: &mut Jsav, rows: Vec<usize>, inv: usize, old: i64, nv: i64, combined: bool) -> Result<(), String> {
         let mut moved = false;
         for si in rows {
             if self.vals[si] == old {
@@ -200,7 +229,7 @@ impl Stats {
                 moved = true;
             }
         }
-        if moved {
+        if moved && combined {
             for si in self.own_rows(self.base("moneyownednow", USUAL_COMBINED), inv) {
                 if self.vals[si] >= old {
                     let n = self.vals[si] - old + nv;
@@ -216,6 +245,16 @@ impl Stats {
 pub fn set_cash(j: &mut Jsav, item: &CashItem, new: i64) -> Result<i64, String> {
     let nv = new.clamp(0, CASH_MAX);
     let i_inv = j.sec(SEC_INV)?;
+    let mut item = item.clone();
+    if item.idx == NO_ROW {
+        let invs = inventories(&j.secs[i_inv])?;
+        let v = invs.get(item.inv).ok_or("inventory missing")?;
+        let bx = empty_wallet_box(v).ok_or("wallet changed since it was read")?;
+        let row = v.qty.len();
+        crate::wardrobe::add_rows(j, item.inv, 1, bx, &[(name_hash(MONEY_ITEM), name_hash(CASH_SLOT), 0)])?;
+        item.idx = row;
+    }
+    let item = &item;
     let cur = scan_cash(j)?;
     if !cur.iter().any(|c| c.inv == item.inv && c.idx == item.idx && c.value == item.value) {
         return Err("cash row changed since it was read".into());
@@ -265,7 +304,8 @@ pub struct StashItem {
 
 pub fn scan_stash(j: &Jsav) -> Result<Vec<StashItem>, String> {
     let mut out = vec![];
-    for (n, v) in inventories(&j.secs[j.sec(SEC_INV)?])?.iter().enumerate() {
+    let invs = inventories(&j.secs[j.sec(SEC_INV)?])?;
+    for (n, v) in invs.iter().enumerate() {
         if v.qty.is_empty() {
             continue;
         }
@@ -390,6 +430,63 @@ pub fn set_stash(j: &mut Jsav, item: &StashItem, new: i64) -> Result<i64, String
     for inv_i in 0..2 {
         let rows = st.own_rows(base, inv_i);
         st.mirror(j, rows, inv_i, item.value, nv)?;
+    }
+    Ok(nv)
+}
+
+// ---- bank (BuckMe checking and savings) ----
+
+#[derive(Clone, Debug)]
+pub struct BankItem {
+    pub inv: usize,
+    pub idx: usize,
+    pub value: i64,
+    pub savings: bool,
+}
+
+/// The money row of each account's box: (is savings, row).
+fn bank_rows(v: &Inv) -> Vec<(bool, usize)> {
+    let (money, boxslot) = (name_hash(MONEY_ITEM) as i64, name_hash(BOX_SLOT) as i64);
+    let mut out = vec![];
+    for (root, savings) in [("bank_checking", false), ("bank_savings", true)] {
+        let Some(r) = v.item.iter().position(|&i| i == name_hash(root) as i64) else { continue };
+        for b in children(v, r).into_iter().filter(|&b| v.slot[b] == boxslot) {
+            if let Some(m) = children(v, b).into_iter().find(|&c| v.item[c] == money) {
+                out.push((savings, m));
+            }
+        }
+    }
+    out
+}
+
+pub fn scan_bank(j: &Jsav) -> Result<Vec<BankItem>, String> {
+    let mut out = vec![];
+    for (n, v) in inventories(&j.secs[j.sec(SEC_INV)?])?.iter().enumerate() {
+        for (savings, idx) in bank_rows(v) {
+            out.push(BankItem { inv: n, idx, value: v.qty[idx], savings });
+        }
+    }
+    Ok(out)
+}
+
+/// Sets one account balance (as returned by `scan_bank`), capped at `BANK_MAX`, and keeps the stats mirrors in step.
+pub fn set_bank(j: &mut Jsav, item: &BankItem, new: i64) -> Result<i64, String> {
+    let nv = new.clamp(0, BANK_MAX);
+    let cur = scan_bank(j)?;
+    if !cur.iter().any(|c| c.inv == item.inv && c.idx == item.idx && c.value == item.value && c.savings == item.savings) {
+        return Err("bank account changed since it was read".into());
+    }
+    if nv == item.value {
+        return Ok(nv);
+    }
+    let i_inv = j.sec(SEC_INV)?;
+    j.secs[i_inv] = set_at(&j.secs[i_inv], qty_span(&j.secs[i_inv], item.inv)?, item.idx, item.value, nv)?;
+    let mut st = Stats::load(j)?;
+    let (name, usual) = if item.savings { ("moneyownednowsavings", USUAL_SAVINGS) } else { ("moneyownednowbank", USUAL_BANK) };
+    let base = st.base(name, usual);
+    for inv_i in 0..2 {
+        let rows = st.own_rows(base, inv_i);
+        st.mirror_in(j, rows, inv_i, item.value, nv, !item.savings)?;
     }
     Ok(nv)
 }

@@ -43,6 +43,11 @@ impl Jsav {
         self.ents.iter().position(|e| e[0] == hash).ok_or_else(|| format!("section 0x{hash:08x} not found"))
     }
 
+    /// Entry hash of section `i`.
+    pub fn ent(&self, i: usize) -> u32 {
+        self.ents[i][0]
+    }
+
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         let mut ents = self.ents.clone();
         let mut out = self.head.clone();

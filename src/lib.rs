@@ -1,4 +1,11 @@
 pub mod asav;
+pub mod cheats;
 pub mod jsav;
 pub mod money;
 pub mod slots;
+pub mod checklist;
+pub mod attrs;
+pub mod physique;
+pub mod outfits;
+pub mod wardrobe;
+pub mod stats;
