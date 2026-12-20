@@ -1,9 +1,9 @@
-# Handoff: GTA VI save editor (Vice Vault)
+# Handoff: GTA VI save editor (Vault Save Editor)
 
-Rust save editor for the GTA VI leak run through the "vodka launcher" 0.7.3. No third-party tools needed.
+Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No third-party tools needed.
 
 ## Status
-- Done: ASAV decrypt/encrypt, JSAV edit, index (`1`) checksum, cash edit, safehouse stash edit, BuckMe bank (checking/savings, confirmed in game), 100% checklist counters (`src/checklist.rs`, untested in game), backups/restore, egui GUI "Vice Vault".
+- Done: ASAV decrypt/encrypt, JSAV edit, index (`1`) checksum, cash edit, safehouse stash edit, BuckMe bank (checking/savings, confirmed in game), 100% checklist counters (`src/checklist.rs`, untested in game), backups/restore, egui GUI "Vault Save Editor".
 - Tests (`cargo test --release`) pass: byte-identical rebuild of real saves; cash and stash edits byte-identical to the Save Lab (htsecurity) Python engine.
 - Verified in game with Rust-written saves: cash, bank, checklist, attributes, wallet creation, cheats, weight, vest removal. Not yet confirmed: levels/vest wear (one part reported not working, unspecified), outfits, wardrobe grant, stats editor.
 - Ported: checklist counters (confirmed in game); attributes (capacity bars, skills raise-only, special meter) in src/attrs.rs (confirmed in game).
@@ -42,7 +42,7 @@ Rust save editor for the GTA VI leak run through the "vodka launcher" 0.7.3. No 
 1. Report back on the not-yet-confirmed features above (outfits, wardrobe grant, levels/vest wear, stats editor).
 2. Optional ports (reference: save-garage engine/): magazine tattoos/hairstyles, flamingos, card items in pockets, hoops map categories (Discovery section). Underwater/WAiNK are not editable (146 scan entries unsplit). Story records edit is unproven (reference refuses it).
 3. Test the new collectibles writers (magazines, book swaps, watches, hoops, doubloons, meteorites) in game on a backup; doubloons and meteorites are experimental in the reference too.
-4. Release build: `cargo build --release`, exe at `target/release/gta6-editor.exe` (not committed).
+4. Release build: `cargo build --release`, exe at `target/release/vault-save-editor.exe` (not committed).
 
 ## License
 - GPL-3.0-only (LICENSE). This is a port of Save Garage, so its NOTICE terms apply: keep NOTICE, keep the line "Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)" in README.md and the app's About window (sidebar button), say it is a modified, unofficial version, never use the name Save Garage for it. Every .rs file carries an SPDX header.

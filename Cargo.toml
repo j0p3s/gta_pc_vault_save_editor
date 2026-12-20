@@ -1,10 +1,14 @@
 [package]
 name = "gta6-editor"
-version = "3.0.1"
+version = "3.0.2"
 edition = "2021"
-description = "Vice Vault: a save editor for the GTA VI leak run through the vodka launcher"
+description = "Vault Save Editor: a save editor for GTA VI PC saves"
 license = "GPL-3.0-only"
-repository = "https://github.com/j0p3s/gta-vi_pc_save_editor"
+repository = "https://github.com/j0p3s/gta_pc_save_editor"
+
+[[bin]]
+name = "vault-save-editor"
+path = "src/main.rs"
 
 [dependencies]
 aes = "0.8"

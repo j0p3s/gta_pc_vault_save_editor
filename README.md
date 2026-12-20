@@ -1,11 +1,11 @@
-# Vice Vault
+# Vault Save Editor
 
-A save editor for the GTA VI leak run through the "vodka launcher" (0.7.3), written in Rust. It is a single
+A save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3), written in Rust. It is a single
 `.exe` with a GUI (egui). No third-party tools are needed.
 
 > Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)
 >
-> **Vice Vault is a modified version of Save Garage, not the official one.** NotHGM does not make, check or support it.
+> **Vault Save Editor is a modified version of Save Garage, not the official one.** NotHGM does not make, check or support it.
 > It is not made, approved or endorsed by Rockstar Games or Take-Two Interactive.
 
 ## What it edits
@@ -42,7 +42,7 @@ Experimental features copy what the reference marks experimental. Please try the
 
 ## Use
 
-1. Download or build `gta6-editor.exe` and run it.
+1. Download or build `vault-save-editor.exe` and run it.
 2. Pick a slot on the left (the one without "(Autosave)" is the one the load menu lists) and press **Load slot**.
 3. Change things in the tabs. The sidebar shows how many edits are pending per tab.
 4. Press **Install N changes**, then load the game.
@@ -53,7 +53,7 @@ Experimental features copy what the reference marks experimental. Please try the
 cargo build --release
 ```
 
-The exe is `target/release/gta6-editor.exe`.
+The exe is `target/release/vault-save-editor.exe`.
 
 ## Tests
 

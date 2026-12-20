@@ -781,8 +781,9 @@ impl eframe::App for App {
         let total: usize = counts.iter().sum();
 
         egui::Panel::left("slots").exact_size(240.0).frame(egui::Frame::new().fill(PANEL).inner_margin(16)).show(ui, |ui| {
-            ui.label(RichText::new("VICE VAULT").size(28.0).strong().color(PINK));
-            ui.label(RichText::new("GTA VI save editor").color(MUTED));
+            ui.label(RichText::new("VAULT").size(30.0).strong().color(PINK));
+            ui.label(RichText::new("SAVE EDITOR").size(20.0).strong().color(PINK));
+            ui.label(RichText::new("GTA VI PC saves").color(MUTED));
             ui.add_space(20.0);
             ui.label(RichText::new("SAVE SLOTS").small().color(MUTED));
             ui.add_space(4.0);
@@ -922,8 +923,8 @@ impl eframe::App for App {
                 }
             });
         });
-        egui::Window::new("About Vice Vault").open(&mut self.show_credits).collapsible(false).default_width(480.0).show(ui.ctx(), |ui| {
-            ui.label("Vice Vault, a GTA VI save editor. Free software under the GNU General Public License version 3 only; it comes with no warranty.");
+        egui::Window::new("About Vault Save Editor").open(&mut self.show_credits).collapsible(false).default_width(480.0).show(ui.ctx(), |ui| {
+            ui.label("Vault Save Editor, a save editor for GTA VI PC saves. Free software under the GNU General Public License version 3 only; it comes with no warranty.");
             ui.add_space(6.0);
             ui.label(RichText::new("Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)").strong());
             ui.hyperlink_to("github.com/NotHGM/save-garage", "https://github.com/NotHGM/save-garage");
@@ -933,7 +934,7 @@ impl eframe::App for App {
             ui.label("Also credited by Save Garage: gta6-save-editor by CoreyLyu76 and GTA-VI-61-CheatCodes-Unlocker by EizoVoid (the cheat mapping), both GPL v3.");
             ui.add_space(6.0);
             ui.label(RichText::new("Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto VI is their trademark and property.").small().color(MUTED));
-            ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta-vi_pc_save_editor");
+            ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta_pc_save_editor");
         });
         match action {
             Some("refresh") => self.refresh(),
@@ -959,10 +960,10 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vice Vault"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vault Save Editor"),
         ..Default::default()
     };
-    eframe::run_native("Vice Vault", opts, Box::new(|cc| {
+    eframe::run_native("Vault Save Editor", opts, Box::new(|cc| {
         let mut v = egui::Visuals::dark();
         v.panel_fill = BG;
         v.window_fill = PANEL;
