@@ -56,6 +56,7 @@ enum Grab {
     Hoops,
     Doubloons,
     Meteorites,
+    Cards,
 }
 
 /// One "complete this collection" option on the Collectibles tab.
@@ -162,6 +163,9 @@ impl App {
         if let Ok((_, found)) = hoops::status(&jsav) {
             items.push(CollItem { grab: Grab::Hoops, name: "Basketball hoops", note: "Scores all 100: counters, checklist line, shot stats, Eris challenge. Map markers stay.", found, total: 100, pick: false, experimental: false });
         }
+        if let Ok((found, total)) = collectibles::card_status(&jsav) {
+            items.push(CollItem { grab: Grab::Cards, name: "Collectible cards", note: "Marks all found and completes the card sets line. The cards are not added to your pockets.", found, total, pick: false, experimental: false });
+        }
         if let Ok((found, total)) = collectibles::gold_doubloon_status(&jsav) {
             items.push(CollItem { grab: Grab::Doubloons, name: "Gold doubloons", note: "Marks the pickups found. The items are not added to your pockets.", found, total, pick: false, experimental: true });
         }
@@ -224,6 +228,7 @@ impl App {
                 Grab::Hoops => hoops::score_all(&mut j)?,
                 Grab::Doubloons => collectibles::mark_gold_doubloons(&mut j)?,
                 Grab::Meteorites => collectibles::mark_meteorites(&mut j)?,
+                Grab::Cards => collectibles::mark_cards(&mut j)?,
             };
         }        for (who, e) in l.attrs.iter().enumerate() {
             for bar in (0..4).filter(|&b| e.bars[b] != e.orig.bars[b]) {

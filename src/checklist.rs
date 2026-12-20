@@ -343,7 +343,7 @@ pub fn read_only(j: &Jsav) -> Vec<(&'static str, String)> {
     };
     out.push(("STORY COMPLETION", story));
     for (key, label, why) in [
-        ("cardsets", "COLLECTIBLE CARD SETS FOUND", "no counter is known; stays 0 in every reference save"),
+        ("cardsets", "COLLECTIBLE CARD SETS FOUND", "editable under Collectibles (all or nothing: set to 15 of 15 once every card is found)"),
         ("waink", "WAiNK LOCATIONS SCANNED", "no counter is known; stays 0 in every reference save"),
         ("flamingos_or_playlists_1", "FLAMINGOS DESTROYED / PLAYLISTS COMPLETED (1)", "no counter is known"),
         ("flamingos_or_playlists_2", "FLAMINGOS DESTROYED / PLAYLISTS COMPLETED (2)", "no counter is known"),

@@ -233,3 +233,25 @@ pub fn mark_meteorites(j: &mut Jsav) -> Result<usize, String> {
 pub fn meteorite_status(j: &Jsav) -> Result<(usize, usize), String> {
     inf_status(j, &meteorite_keys())
 }
+
+/// The 480 collectible cards (InfiniteCollectibles), written as the game writes a pickup: (save time, 5, foundCount 1).
+/// Raises numcollected.collectiblecards and .collectibles by the cards newly marked, and, once every card is found,
+/// the card sets line to 15 of 15. The card items are not added to the pockets (the reference can add them; not ported).
+pub fn mark_cards(j: &mut Jsav) -> Result<usize, String> {
+    let n = mark_inf(j, &crate::carddata::CARD_KEYS)?;
+    if n > 0 {
+        if let Some(c) = stat_get(j, "numcollected", "collectiblecards", "story000")? {
+            stat_set(j, "numcollected", "collectiblecards", "story000", c + n as f64)?;
+        }
+    }
+    let (found, total) = card_status(j)?;
+    if found == total {
+        set_line_count(j, "cardsets", 15)?;
+    }
+    Ok(n)
+}
+
+/// (found, total) of the cards present in the save.
+pub fn card_status(j: &Jsav) -> Result<(usize, usize), String> {
+    inf_status(j, &crate::carddata::CARD_KEYS)
+}

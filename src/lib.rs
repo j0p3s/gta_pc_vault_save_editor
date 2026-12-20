@@ -12,3 +12,4 @@ pub mod wardrobe;
 pub mod stats;
 pub mod collectibles;
 pub mod hoops;
+mod carddata;

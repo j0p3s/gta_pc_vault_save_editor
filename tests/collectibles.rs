@@ -111,3 +111,26 @@ fn meteorites_are_marked_once() {
         Jsav::load(&bytes).unwrap();
     }
 }
+
+#[test]
+fn cards_are_marked_once_and_complete_the_line() {
+    for p in FILES {
+        let orig = load(p);
+        let mut j = load(p);
+        let (found, total) = collectibles::card_status(&j).unwrap();
+        assert_eq!(total, 480, "{p}");
+        let n = collectibles::mark_cards(&mut j).unwrap();
+        assert!(n <= total - found, "{p}: marked {n}");
+        assert_eq!(collectibles::card_status(&j).unwrap(), (total, total), "{p}");
+        let sets = checklist::scan_checklist(&j).unwrap().items.into_iter().find(|i| i.key == "cardsets").unwrap();
+        assert_eq!(sets.percent, Some(100.0), "{p}: card sets line");
+        let bytes = j.to_bytes().unwrap();
+        assert_eq!(collectibles::mark_cards(&mut j).unwrap(), 0, "{p}");
+        assert_eq!(j.to_bytes().unwrap(), bytes, "{p}: second call must be a no-op");
+        let (a, b) = (j.sec(SEC_COLL).unwrap(), j.sec(SEC_STAT).unwrap());
+        for i in (0..orig.secs.len()).filter(|&i| i != a && i != b) {
+            assert!(orig.secs[i] == j.secs[i], "{p}: section {i} changed");
+        }
+        Jsav::load(&bytes).unwrap();
+    }
+}

@@ -22,11 +22,11 @@ Each feature is tagged by how far it has been checked.
 | Strength / cardio / focus levels, vest wear | ported, untested |
 | Saved outfits and wardrobe grant | ported, untested |
 | Raw stats editor with search | ported, untested |
-| Collectibles: magazines, books and comics, luxury watches, basketball hoops | ported, untested |
+| Collectibles: magazines, books and comics, luxury watches, collectible cards, basketball hoops | ported, untested |
 | Collectibles: gold doubloons, meteorites, library book swaps | ported, experimental |
 
 Shown read-only in the Checklist tab: story completion (rebuilt by the game from mission records), and the lines that
-have no known counter (collectible cards, WAiNK, flamingos/playlists) or no editable item data (underwater, tattoos
+have no known counter (WAiNK, flamingos/playlists) or no editable item data (underwater, tattoos
 and hairstyles).
 
 "Untested" means the code runs on real saves and passes the tests below, but nobody has checked the result in game yet.
