@@ -34,6 +34,7 @@ Experimental features copy what the reference marks experimental. Please try the
 
 ## Safety
 
+* Using a cheat in game stops you from saving and turns off other features. Unlocking cheats here only makes them available. Save and back up before you use one.
 * Every install first copies the slot to `Documents\gta6-save-backups`; the Backups tab restores one.
 * Install refuses while the game or launcher runs, or if the slot changed since you loaded it.
 * Edits patch the save in place and keep the rest of the file byte for byte.

@@ -1,6 +1,6 @@
 [package]
 name = "gta6-editor"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2021"
 description = "Vice Vault: a save editor for the GTA VI leak run through the vodka launcher"
 license = "GPL-3.0-only"

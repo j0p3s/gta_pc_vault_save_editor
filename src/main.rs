@@ -633,6 +633,11 @@ fn cheats_tab(ui: &mut egui::Ui, l: &mut Loaded) {
         card(ui, |ui| note(ui, "This save has no cheat unlock lists."));
         return;
     }
+    egui::Frame::new().fill(Color32::from_rgb(70, 40, 20)).stroke(egui::Stroke::new(1.0, ORANGE)).corner_radius(10).inner_margin(12).show(ui, |ui| {
+        ui.label(RichText::new("Warning: cheats limit the game").strong().color(ORANGE));
+        ui.label("Using a cheat in game stops you from saving and turns off other features. Save first, keep a backup, and only use a cheat when you are done with that session. Unlocking one here does not use it.");
+    });
+    ui.add_space(8.0);
     card(ui, |ui| {
         let open = l.cheats.iter().filter(|r| !(r.unlocked && r.done)).count();
         ui.horizontal(|ui| {
