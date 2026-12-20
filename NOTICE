@@ -1,0 +1,35 @@
+Vice Vault
+Copyright (C) 2026 the Vice Vault contributors
+https://github.com/j0p3s/gta-vi_pc_save_editor
+
+Vice Vault is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License version 3 only (see LICENSE). It comes with no warranty.
+
+Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)
+
+Vice Vault is a modified version of Save Garage, rewritten in Rust. It is NOT the official Save Garage, and NotHGM does
+not make, check or support it. The Save Garage features it ports (money, attributes, levels, outfits, wardrobe, stats,
+cheats, checklist, collectibles, hoops) come from Save Garage's Python engine (engine/), Copyright (C) 2026 NotHGM,
+GNU General Public License version 3 with the additional terms in Save Garage's NOTICE
+(https://github.com/NotHGM/save-garage/blob/HEAD/NOTICE). Those terms apply to the ported material and are kept here:
+
+1. Author attribution (GPL section 7(b)). Keep this NOTICE file, and keep the line "Based on Save Garage by NotHGM
+   (https://github.com/NotHGM/save-garage)" in the README and in the legal notices the app shows (its About / Credits
+   window). The line and its link may not be removed, shortened, hidden or pointed elsewhere.
+2. Marking modified versions (section 7(c)). Any modified version must say clearly, in its README and in the app, that it
+   is a modified version of Save Garage and not the official one, and must not suggest that NotHGM makes, checks or
+   supports it.
+3. Names in requests for money (section 7(d)). The names "Save Garage" and "NotHGM" may not be used to ask for money,
+   tips, donations, sponsorships or payments for anyone else.
+4. Name and logo (section 7(e)). No rights under trademark law are granted to the name "Save Garage" or its logo and
+   icons. This project uses a different name, "Vice Vault".
+
+Save Garage itself includes work by others under the same licence: gta6-save-editor by CoreyLyu76,
+GTA-VI-61-CheatCodes-Unlocker by EizoVoid (the cheat mapping, ported here into src/cheats.json), GarlicTransfer by
+earthonion, ViceHex by spk-c, and code ported from gta6-ps5-to-victory by Noamb15 (MIT). See Save Garage's CREDITS.md.
+Their copyright stays with them.
+
+The money engine was also checked against the Save Lab engine (vendor/save-garage/engine/money.py, a copy of Save Garage's).
+
+Grand Theft Auto VI is (c) Rockstar Games / Take-Two Interactive. Vice Vault is a fan-made tool, is not made, approved or
+endorsed by Rockstar Games or Take-Two Interactive, and includes none of their artwork.

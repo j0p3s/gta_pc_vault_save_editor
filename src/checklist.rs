@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The 100% checklist (PROGRESS / STATS / GENERAL), ported from Save Garage's checklist.py (GPL v3).
 //! Each line keeps a cached percentage `totalprogressmade.<category>`; the game rebuilds it from a counter in the
 //! stats section, and the overall "100% COMPLETION" figure from the 35 percentages. This module edits the counter,
@@ -310,4 +311,68 @@ pub(crate) fn stat_set(j: &mut Jsav, base: &str, qual: &str, owner: &str, v: f64
     let Some(at) = t.row(N::H(name_hash(base)), N::H(name_hash(qual)), N::H(name_hash(owner))) else { return Ok(false) };
     j.secs[i] = put(&j.secs[i], &t, at, &fmt(t.groups[at.0].float, v))?;
     Ok(true)
+}
+
+const SEC_COMPLETION: u32 = 0x5299e475;
+
+/// Story mission records (ScriptGameCompletion, type 1 or 3), if the section is readable.
+fn story_records(j: &Jsav) -> Option<i64> {
+    let v: Value = serde_json::from_slice(&j.secs[j.sec(SEC_COMPLETION).ok()?]).ok()?;
+    let recs = v.get("$0x24d043f2")?.get(format!("$0x{SEC_COMPLETION:08x}"))?.get("$0x45a134ec")?.get("$0x7ed0c5af")?;
+    let ty = format!("$0x{:08x}", name_hash("CompletionType"));
+    let list = match recs {
+        Value::Object(o) => o.get("$data")?.as_array()?,
+        Value::Array(a) => a,
+        _ => return None,
+    };
+    Some(list.iter().filter(|e| matches!(e.get(&ty).and_then(Value::as_i64), Some(1 | 3))).count() as i64)
+}
+
+/// Lines this editor does not change, with what the save says about them (label, text).
+pub fn read_only(j: &Jsav) -> Vec<(&'static str, String)> {
+    let mut out = vec![];
+    let stored = scan_checklist(j).ok().and_then(|c| c.items.iter().find(|i| i.key == "story").and_then(|i| i.percent));
+    let story = match (story_records(j), stored) {
+        (Some(n), Some(p)) => {
+            let exp = percent_for("optionaltasks", n, 100);
+            let sync = if (exp - p).abs() <= 2e-6 { "matches" } else { "does not match" };
+            format!("{n} story records = {exp:.2}%; stored {p:.2}% ({sync}). Rebuilt by the game from the mission records, so it is not editable here.")
+        }
+        (Some(n), None) => format!("{n} story records; percentage row missing in this save."),
+        _ => "mission records not readable in this save.".into(),
+    };
+    out.push(("STORY COMPLETION", story));
+    for (key, label, why) in [
+        ("cardsets", "COLLECTIBLE CARD SETS FOUND", "no counter is known; stays 0 in every reference save"),
+        ("waink", "WAiNK LOCATIONS SCANNED", "no counter is known; stays 0 in every reference save"),
+        ("flamingos_or_playlists_1", "FLAMINGOS DESTROYED / PLAYLISTS COMPLETED (1)", "no counter is known"),
+        ("flamingos_or_playlists_2", "FLAMINGOS DESTROYED / PLAYLISTS COMPLETED (2)", "no counter is known"),
+        ("styles", "DISCOVERED STYLES", "editable under Collectibles (luxury watches only; magazine tattoos and hairstyles are not ported)"),
+        ("magazines", "MAGAZINES, BOOKS & COMICS FOUND", "editable under Collectibles (book swaps are not ported)"),
+        ("underwater", "UNDERWATER DISCOVERIES FOUND", "the reference does not split its 146 scan entries, so it is not editable"),
+    ] {
+        let pc = scan_checklist(j).ok().and_then(|c| c.items.iter().find(|i| i.key == key).and_then(|i| i.percent));
+        out.push((label, format!("{}: {why}.", pc.map_or("not in this save".into(), |p| format!("{p:.2}%")))));
+    }
+    out
+}
+
+/// Items found on a line that has no counter (percentage * total / 100), if its row exists.
+pub(crate) fn line_count(j: &Jsav, key: &str) -> Option<i64> {
+    let ln = LINES.iter().find(|l| l.key == key)?;
+    let t = Table::load(&j.secs[j.sec(SEC_STAT).ok()?]).ok()?;
+    let pc = t.num(t.row(N::S(TP), ln.qual, ST)?);
+    Some((pc * ln.of? as f64 / 100.0).round() as i64)
+}
+
+/// Sets the cached percentage of a counterless line to `count` of its total, then the overall figure.
+pub(crate) fn set_line_count(j: &mut Jsav, key: &str, count: i64) -> Result<(), String> {
+    let ln = LINES.iter().find(|l| l.key == key).ok_or("unknown checklist line")?;
+    let total = ln.of.ok_or("line has no total")?;
+    let i = j.sec(SEC_STAT)?;
+    let t = Table::load(&j.secs[i])?;
+    let at = t.row(N::S(TP), ln.qual, ST).ok_or("percentage missing in this save")?;
+    j.secs[i] = put(&j.secs[i], &t, at, &fmt(true, percent_for(key, count.clamp(0, total), total) as f64))?;
+    refresh_overall(j)?;
+    Ok(())
 }

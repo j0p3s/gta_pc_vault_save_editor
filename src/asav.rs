@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! GTA VI save container: ASAV v2 (AES-256-CTR + LZ4 + JSAV) and the 296-byte index file `1`.
 use aes::cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit};
 use aes::Aes256;

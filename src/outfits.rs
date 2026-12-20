@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Saved-outfit slots (ported from Save Garage's `outfits.py`, GPL v3; outfit list generated from its `outfitdata.py`).
 //!
 //! PlayerAppearance keeps 31 outfit records per character; the game's wardrobe lists 10 of them. A record is rewritten

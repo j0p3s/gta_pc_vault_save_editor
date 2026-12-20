@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! JSAV container seen as sections (one JSON text per index entry), so edits patch bytes in place.
 use crate::asav::joaat;
 

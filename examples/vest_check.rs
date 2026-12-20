@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 use gta6_editor::{asav, jsav::Jsav, physique, slots};
 use serde_json::Value;
 

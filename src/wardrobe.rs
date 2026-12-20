@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Adds clothes to a character's wardrobe (ported from the wardrobe-row part of Save Garage's `items.py`, GPL v3;
 //! garments.json generated from its `itemcatalog.py`: item -> (wardrobe slot, "L"/"J"/"LJ")).
 //!

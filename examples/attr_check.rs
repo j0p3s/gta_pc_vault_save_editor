@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 use gta6_editor::{asav, attrs, jsav::Jsav, slots};
 
 fn main() {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Story-mode cheats. A cheat is unlocked when bit 2 of its state in the save's unlock lists is set, and its tracker
 //! in challenge set 0xd6d53427 is complete. Data and method from EizoVoid's GTA-VI-61-CheatCodes-Unlocker (GPL-3.0)
 //! via Save Garage; the unlock was tested on a real PS5 by its author.

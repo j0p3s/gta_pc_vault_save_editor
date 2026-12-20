@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Strength / cardio / focus levels and the body-armour vest (ported from Save Garage's `levels.py` and `player.py`,
 //! GPL v3).
 //!

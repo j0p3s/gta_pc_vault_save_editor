@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 use gta6_editor::{asav, jsav::Jsav, money};
 fn main() {
     let raw = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();

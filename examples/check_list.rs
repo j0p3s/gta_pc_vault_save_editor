@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 use gta6_editor::{asav, checklist, jsav::Jsav};
 fn main() {
     let raw = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
@@ -5,6 +6,7 @@ fn main() {
     let mut j = Jsav::load(&d.jsav).unwrap();
     let c = checklist::scan_checklist(&j).unwrap();
     println!("overall {:?}", c.overall);
+    for (l, t) in checklist::read_only(&j) { println!("RO {l}: {t}"); }
     for i in &c.items {
         println!("{:<26} w{} pct {:?} cnt {:?}/{:?} edit {}", i.key, i.weight, i.percent, i.counter, i.total, i.editable);
     }

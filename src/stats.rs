@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Raw stats editor: every row of the stats section, named from Save Garage's `statnames.py` (statnames.json).
 use crate::checklist::{fmt, put, Table};
 use crate::jsav::{name_hash, Jsav};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Lucia's and Jason's attributes (ported from Save Garage's `player.py` and `growth.py`, GPL v3).
 //!
 //! Section 0x22a87829 (PlayerCharacter) holds one 37-value int array per character. Slots 0-3 are the four capacity

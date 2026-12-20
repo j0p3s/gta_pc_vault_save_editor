@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Finding the game's save slots, backing them up and installing an edited slot.
 use crate::asav::patch_index;
 use std::path::{Path, PathBuf};

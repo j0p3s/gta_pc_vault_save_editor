@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #![windows_subsystem = "windows"]
 use eframe::egui::{self, Color32, RichText};
-use gta6_editor::{asav, attrs, cheats, checklist, jsav::Jsav, money, outfits, physique, slots, stats, wardrobe};
+use gta6_editor::{asav, attrs, cheats, checklist, collectibles, hoops, jsav::Jsav, money, outfits, physique, slots, stats, wardrobe};
 
 const BG: Color32 = Color32::from_rgb(14, 9, 28);
 const PANEL: Color32 = Color32::from_rgb(24, 16, 46);
@@ -49,6 +50,25 @@ struct OutfitEdit {
     picks: Vec<Option<Option<usize>>>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Grab {
+    Set(collectibles::Set),
+    Hoops,
+    Doubloons,
+    Meteorites,
+}
+
+/// One "complete this collection" option on the Collectibles tab.
+struct CollItem {
+    grab: Grab,
+    name: &'static str,
+    note: &'static str,
+    found: usize,
+    total: usize,
+    pick: bool,
+    experimental: bool,
+}
+
 struct Loaded {
     stats: Vec<stats::Stat>,
     stat_query: String,
@@ -67,8 +87,11 @@ struct Loaded {
     stash: Vec<(money::StashItem, i64)>,
     bank: Vec<(money::BankItem, i64)>,
     check: Vec<(checklist::CheckItem, i64)>,
+    check_ro: Vec<(&'static str, String)>,
+    items: Vec<CollItem>,
     attrs: Vec<AttrEdit>,
     overall: Option<f32>,
+    story: Option<f32>,
 }
 
 struct App {
@@ -81,11 +104,12 @@ struct App {
     status: (bool, String),
     confirm_restore: Option<usize>,
     tab: Tab,
+    show_credits: bool,
 }
 
 impl App {
     fn new() -> App {
-        let mut a = App { slots: vec![], titles: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None, tab: Tab::Overview };
+        let mut a = App { slots: vec![], titles: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None, tab: Tab::Overview, show_credits: false };
         a.refresh();
         a
     }
@@ -122,7 +146,29 @@ impl App {
         let cash = money::scan_cash(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
         let stash = money::scan_stash(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
         let bank = money::scan_bank(&jsav)?.into_iter().map(|c| { let v = c.value; (c, v) }).collect();
-        let list = checklist::scan_checklist(&jsav)?;
+        let check_ro = checklist::read_only(&jsav);
+        let mut items = vec![];
+        for (s, name, note) in [
+            (collectibles::Set::Magazines, "Magazines, books & comics", "Raises the magazines line of the checklist."),
+            (collectibles::Set::Watches, "Luxury watches", "Raises discovered styles. Not added to the wardrobe."),
+        ] {
+            if let Ok((found, total)) = collectibles::status(&jsav, s) {
+                items.push(CollItem { grab: Grab::Set(s), name, note, found, total, pick: false, experimental: false });
+            }
+        }
+        if let Ok((found, total)) = collectibles::status(&jsav, collectibles::Set::BookSwaps) {
+            items.push(CollItem { grab: Grab::Set(collectibles::Set::BookSwaps), name: "Library book swaps", note: "Raises the magazines line of the checklist. No book swap was ever seen in a save.", found, total, pick: false, experimental: true });
+        }
+        if let Ok((_, found)) = hoops::status(&jsav) {
+            items.push(CollItem { grab: Grab::Hoops, name: "Basketball hoops", note: "Scores all 100: counters, checklist line, shot stats, Eris challenge. Map markers stay.", found, total: 100, pick: false, experimental: false });
+        }
+        if let Ok((found, total)) = collectibles::gold_doubloon_status(&jsav) {
+            items.push(CollItem { grab: Grab::Doubloons, name: "Gold doubloons", note: "Marks the pickups found. The items are not added to your pockets.", found, total, pick: false, experimental: true });
+        }
+        if let Ok((found, total)) = collectibles::meteorite_status(&jsav) {
+            items.push(CollItem { grab: Grab::Meteorites, name: "Meteorites", note: "Marks the pickups found. The items are not added to your pockets.", found, total, pick: false, experimental: true });
+        }        let list = checklist::scan_checklist(&jsav)?;
+        let story = list.items.iter().find(|i| i.key == "story").and_then(|i| i.percent);
         let check = list.items.into_iter().filter(|i| i.editable).map(|c| { let v = c.counter.unwrap_or(0); (c, v) }).collect();
         let levels = physique::scan_levels(&jsav).ok();
         let vests = physique::scan_vests(&jsav).ok();
@@ -149,7 +195,7 @@ impl App {
             .unwrap_or_default();
         let stats = stats::scan_stats(&jsav)?;
         let (cheat_rows, story_have) = cheats::scan(&jsav).unwrap_or((vec![], false));
-        self.loaded = Some(Loaded { cheat_pick: vec![false; cheat_rows.len()], cheats: cheat_rows, story_have, story_pick: false, stats, stat_query: String::new(), check_query: String::new(), stat_edits: Default::default(), outfits, raw, title: d.header.title, jsav, cash, stash, bank, check, attrs, overall: list.overall });
+        self.loaded = Some(Loaded { cheat_pick: vec![false; cheat_rows.len()], cheats: cheat_rows, story_have, story_pick: false, stats, stat_query: String::new(), check_query: String::new(), stat_edits: Default::default(), outfits, raw, title: d.header.title, jsav, cash, stash, bank, check, check_ro, items, attrs, overall: list.overall, story });
         Ok(())
     }
 
@@ -172,7 +218,14 @@ impl App {
         for (item, new) in l.check.iter().filter(|(c, n)| c.counter != Some(*n)) {
             checklist::set_counter(&mut j, item.key, *new)?;
         }
-        for (who, e) in l.attrs.iter().enumerate() {
+        for it in l.items.iter().filter(|c| c.pick) {
+            match it.grab {
+                Grab::Set(s) => collectibles::mark_found(&mut j, s)?,
+                Grab::Hoops => hoops::score_all(&mut j)?,
+                Grab::Doubloons => collectibles::mark_gold_doubloons(&mut j)?,
+                Grab::Meteorites => collectibles::mark_meteorites(&mut j)?,
+            };
+        }        for (who, e) in l.attrs.iter().enumerate() {
             for bar in (0..4).filter(|&b| e.bars[b] != e.orig.bars[b]) {
                 attrs::set_bar(&mut j, who, bar, e.bars[bar])?;
             }
@@ -245,35 +298,38 @@ enum Tab {
     Money,
     Attributes,
     Outfits,
-    Stats,
-    Cheats,
     Checklist,
+    Collectibles,
+    Cheats,
+    Stats,
     Backups,
 }
 
-const TABS: [(Tab, &str); 8] = [
-    (Tab::Overview, "Overview"),
-    (Tab::Money, "Money"),
-    (Tab::Attributes, "Attributes"),
-    (Tab::Outfits, "Outfits"),
-    (Tab::Stats, "Stats"),
-    (Tab::Cheats, "Cheats"),
-    (Tab::Checklist, "Checklist"),
-    (Tab::Backups, "Backups"),
+/// Sidebar order: (tab, label, group).
+const TABS: [(Tab, &str, &str); 9] = [
+    (Tab::Overview, "Overview", "PLAYER"),
+    (Tab::Money, "Money", "PLAYER"),
+    (Tab::Attributes, "Attributes", "PLAYER"),
+    (Tab::Outfits, "Outfits", "PLAYER"),
+    (Tab::Checklist, "Checklist", "WORLD"),
+    (Tab::Collectibles, "Collectibles", "WORLD"),
+    (Tab::Cheats, "Cheats", "WORLD"),
+    (Tab::Stats, "Raw stats", "TOOLS"),
+    (Tab::Backups, "Backups", "TOOLS"),
 ];
 
 /// Pending edits per tab, in `TABS` order.
-fn pending(l: &Loaded) -> [usize; 8] {
+fn pending(l: &Loaded) -> [usize; 9] {
     let money = l.cash.iter().filter(|(c, n)| c.value != *n).count()
         + l.stash.iter().filter(|(c, n)| c.value != *n).count()
         + l.bank.iter().filter(|(c, n)| c.value != *n).count();
     let attrs = l.attrs.iter().filter(|e| e.dirty()).count();
     let outfits = l.outfits.iter().map(|o| o.picks.iter().filter(|p| p.is_some()).count()).sum();
     let check = l.check.iter().filter(|(c, n)| c.counter != Some(*n)).count();
+    let coll = l.items.iter().filter(|c| c.pick).count();
     let cheat = l.cheat_pick.iter().filter(|&&p| p).count() + l.story_pick as usize;
-    [0, money, attrs, outfits, l.stat_edits.len(), cheat, check, 0]
+    [0, money, attrs, outfits, check, coll, cheat, l.stat_edits.len(), 0]
 }
-
 const NAMES: [&str; 2] = ["Lucia", "Jason"];
 const TINT: [Color32; 2] = [Color32::from_rgb(255, 120, 190), Color32::from_rgb(90, 200, 255)];
 
@@ -611,13 +667,49 @@ fn cheats_tab(ui: &mut egui::Ui, l: &mut Loaded) {
     });
 }
 
+fn collectibles_tab(ui: &mut egui::Ui, l: &mut Loaded) {
+    heading(ui, "Collectibles", "Tick what to complete, then install. Nothing here is confirmed in game yet.");
+    if l.items.is_empty() {
+        card(ui, |ui| note(ui, "This save has no collectible tables."));
+    }
+    for it in &mut l.items {
+        let done = it.found >= it.total;
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(it.name).size(17.0).strong());
+                        if it.experimental {
+                            ui.label(RichText::new("EXPERIMENTAL").small().strong().color(ORANGE));
+                        }
+                    });
+                    ui.label(RichText::new(it.note).small().color(MUTED));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if done {
+                        ui.label(RichText::new("Complete").strong().color(GREEN));
+                    } else {
+                        ui.checkbox(&mut it.pick, "Complete it");
+                    }
+                });
+            });
+            let shown = if it.pick { it.total } else { it.found };
+            ui.add(egui::ProgressBar::new(shown as f32 / it.total.max(1) as f32).fill(if done || it.pick { GREEN } else { TEAL }).text(format!("{shown} / {}", it.total)));
+        });
+    }
+}
+
 fn checklist_tab(ui: &mut egui::Ui, l: &mut Loaded) {
     heading(ui, "100% Checklist", "");
     card(ui, |ui| {
         ui.horizontal(|ui| {
             if let Some(o) = l.overall {
                 ui.label(RichText::new(format!("{o:.2}%")).size(28.0).strong().color(GREEN));
-                ui.label(RichText::new("completion in save (story is not editable here)").color(MUTED));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("100% COMPLETION, all 35 lines").strong());
+                    let story = l.story.map_or(String::new(), |s| format!("Story is {s:.0}% of it (the load menu shows this). "));
+                    ui.label(RichText::new(format!("{story}Story is half the weight and is not editable here.")).small().color(MUTED));
+                });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(accent_button("Complete every line", TEAL)).clicked() {
@@ -659,6 +751,15 @@ fn checklist_tab(ui: &mut egui::Ui, l: &mut Loaded) {
         }
         i = j;
     }
+    if q.is_empty() {
+        egui::CollapsingHeader::new(RichText::new("Read-only lines").size(15.0).strong().color(MUTED)).show(ui, |ui| {
+            for (label, text) in &l.check_ro {
+                ui.label(RichText::new(*label).strong());
+                ui.label(RichText::new(text).color(MUTED));
+                ui.add_space(4.0);
+            }
+        });
+    }
     ui.add_space(10.0);
     note(ui, "The game rebuilds these from its own item lists when it next saves; lines it tracks by items (cards, WAiNK, styles, underwater, magazines) are not editable.");
 }
@@ -666,7 +767,7 @@ fn checklist_tab(ui: &mut egui::Ui, l: &mut Loaded) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let mut action: Option<&str> = None;
-        let counts = self.loaded.as_ref().map(pending).unwrap_or([0; 8]);
+        let counts = self.loaded.as_ref().map(pending).unwrap_or([0; 9]);
         let total: usize = counts.iter().sum();
 
         egui::Panel::left("slots").exact_size(240.0).frame(egui::Frame::new().fill(PANEL).inner_margin(16)).show(ui, |ui| {
@@ -696,7 +797,35 @@ impl eframe::App for App {
             if ui.add(egui::Button::new("Rescan folders").corner_radius(10).min_size(egui::vec2(ui.available_width(), 30.0))).clicked() {
                 action = Some("refresh");
             }
+            if self.loaded.is_some() || true {
+                ui.add_space(14.0);
+                let mut group = "";
+                for (i, (t, name, g)) in TABS.iter().enumerate() {
+                    if self.loaded.is_none() && *t != Tab::Backups {
+                        continue;
+                    }
+                    if *g != group {
+                        group = g;
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(*g).small().color(MUTED));
+                    }
+                    let on = self.tab == *t;
+                    let text = if counts[i] > 0 { format!("{name}   {}", counts[i]) } else { name.to_string() };
+                    let fade = ui.ctx().animate_bool_with_time(ui.scope_id().with(("tab", i)), on, 0.15);
+                    let b = egui::Button::new(RichText::new(text).strong().color(if on { Color32::BLACK } else { Color32::WHITE }))
+                        .fill(PANEL.lerp_to_gamma(PINK, fade))
+                        .corner_radius(8)
+                        .min_size(egui::vec2(ui.available_width(), 32.0));
+                    if ui.add(b).clicked() {
+                        self.tab = *t;
+                    }
+                }
+            }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                if ui.small_button("About, credits and license").clicked() {
+                    self.show_credits = true;
+                }
+                ui.label(RichText::new("Based on Save Garage by NotHGM").small().color(MUTED));
                 note(ui, "Close the game and launcher before installing.");
             });
         });
@@ -710,6 +839,9 @@ impl eframe::App for App {
                         let label = if total == 0 { "Install into the game".to_string() } else { format!("Install {total} change{}", if total == 1 { "" } else { "s" }) };
                         if ui.add_enabled(total > 0, accent_button(&label, PINK)).on_hover_text("Makes a backup first").clicked() {
                             action = Some("apply");
+                        }
+                        if total > 0 && ui.button("Discard changes").clicked() {
+                            action = Some("load");
                         }
                     }
                 });
@@ -734,21 +866,6 @@ impl eframe::App for App {
                     }
                 });
             });
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                for (i, (t, name)) in TABS.iter().enumerate() {
-                    if self.loaded.is_none() && *t != Tab::Backups {
-                        continue;
-                    }
-                    let on = self.tab == *t;
-                    let text = if counts[i] > 0 { format!("{name}  ({})", counts[i]) } else { name.to_string() };
-                    let fade = ui.ctx().animate_bool_with_time(ui.scope_id().with(("tab", i)), on, 0.15);
-                    let b = egui::Button::new(RichText::new(text).strong().color(if on { Color32::BLACK } else { Color32::WHITE })).fill(CARD.lerp_to_gamma(PINK, fade)).corner_radius(18).min_size(egui::vec2(0.0, 30.0));
-                    if ui.add(b).clicked() {
-                        self.tab = *t;
-                    }
-                }
-            });
             ui.add_space(8.0);
             let tab = if self.loaded.is_none() { Tab::Backups } else { self.tab };
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -766,6 +883,7 @@ impl eframe::App for App {
                         Tab::Outfits => outfits_tab(ui, l),
                         Tab::Stats => stats_tab(ui, l),
                         Tab::Cheats => cheats_tab(ui, l),
+                        Tab::Collectibles => collectibles_tab(ui, l),
                         Tab::Checklist => checklist_tab(ui, l),
                         Tab::Backups => {}
                     }
@@ -793,6 +911,19 @@ impl eframe::App for App {
                     });
                 }
             });
+        });
+        egui::Window::new("About Vice Vault").open(&mut self.show_credits).collapsible(false).default_width(480.0).show(ui.ctx(), |ui| {
+            ui.label("Vice Vault, a GTA VI save editor. Free software under the GNU General Public License version 3 only; it comes with no warranty.");
+            ui.add_space(6.0);
+            ui.label(RichText::new("Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)").strong());
+            ui.hyperlink_to("github.com/NotHGM/save-garage", "https://github.com/NotHGM/save-garage");
+            ui.add_space(6.0);
+            ui.label("This is a modified version of Save Garage, rewritten in Rust. It is not the official Save Garage; NotHGM does not make, check or support it.");
+            ui.add_space(6.0);
+            ui.label("Also credited by Save Garage: gta6-save-editor by CoreyLyu76 and GTA-VI-61-CheatCodes-Unlocker by EizoVoid (the cheat mapping), both GPL v3.");
+            ui.add_space(6.0);
+            ui.label(RichText::new("Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto VI is their trademark and property.").small().color(MUTED));
+            ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta-vi_pc_save_editor");
         });
         match action {
             Some("refresh") => self.refresh(),

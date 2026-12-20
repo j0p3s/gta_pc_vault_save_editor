@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Cash (wallet) editing, ported from Save Garage's money.py. Edits bytes in place and keeps the
 //! stats mirrors (pocket cash 265, combined 274) in step.
 use crate::jsav::{name_hash, Jsav};

@@ -14,8 +14,12 @@ Rust save editor for the GTA VI leak run through the "vodka launcher" 0.7.3. No 
 - Ported, confirmed in game: cheats tab (src/cheats.rs, src/cheats.json; unlock state bit 2 plus tracker complete; data from EizoVoid's GPL-3.0 unlocker via Save Garage).
 - Ported, confirmed in game: weight level (physique::set_weight, slider on the Attributes tab; forced to 0 at top strength).
 - Ported, confirmed in game: vest removal (physique::remove_vest + wardrobe::drop_wardrobe_rows; inventory rows, outfit kit, armour to 0).
-- NOT ported: checklist story % and item-tracked lines (cards, WAiNK, styles, underwater, magazines).
+- Checklist read-only lines (checklist::read_only, shown under Read-only lines in the Checklist tab): story % is derived from ScriptGameCompletion type 1/3 records (verified: 43 records = 42.57% = stored) and not editable; cards, WAiNK, flamingos/playlists have no known counter; styles, magazines, underwater need the discovered-item data (save-garage collectibles2.py), not ported.
 - Saves: SARC0001 is a manual save, SARC0015 the autosave (title starts "(Autosave)"). They are independent files written at the same moment; The load menu lists only the manual save (SARC0001); editing it is confirmed in game.
+- Ported, untested in game: collectibles (src/collectibles.rs, Collectibles tab): marks all magazines, books and comics (24 entries, stateFlags 5, timestamp 1) and luxury watches (34, timestamp = save time) found, raising the magazines/styles line and numcollected.collectibles. Offline check: examples/coll_check.rs. Book swaps (7, collectibles::Set::BookSwaps) are ported too, experimental. Magazines and book swaps do not touch numcollected.collectibles (only watches do, per the reference). Not ported: magazine tattoos/hairstyles, cards, flamingos, underwater (reference does not split the 146 scan entries).
+- Ported, experimental, untested in game: meteorites (collectibles::mark_meteorites): 303 InfiniteCollectibles entries (key family 0xd693c97f + %03d, all 303 distinct in the fixtures) written like gold doubloons. Items not added to the pockets.
+- Ported, untested in game: basketball hoops (src/hoops.rs, card on the Collectibles tab): all 100 found+scored bools, all-locations and county counters (49/18/14/14/5, county split from public maps, graded likely), checklist line, collectible entries (1, 5), shot stats raised to 100, Eris flag. Not ported: Discovery map categories (hoop markers stay on the map) and challenge trackers.
+- Ported, experimental, untested in game: gold doubloons (collectibles::mark_gold_doubloons, card on the Collectibles tab): 99 InfiniteCollectibles entries (save time, 5, foundCount 1), numcollected.collectibles += n. Doubloon items are not added to the pockets; the reference's own PS5 test of this has no game-written save read back. N.S. del Ocio doubloons, meteorites not ported.
 - Reference source for ports: github.com/NotHGM/save-garage (GPL v3), `engine/`.
 
 ## Format notes
@@ -26,8 +30,8 @@ Rust save editor for the GTA VI leak run through the "vodka launcher" 0.7.3. No 
 - Reference engine: Save Lab `vendor/save-garage/engine/money.py`.
 
 ## Layout
-- GUI (src/main.rs, egui): left slot list, tabs Overview / Money / Attributes / Outfits / Stats / Cheats / Checklist / Backups, bottom bar with the pending-change count and Install. Per-tab code is a `*_tab` function; `pending()` counts edits per tab; `apply()` writes in this order: cash, stash, bank, checklist, attributes/levels/weight/vest, outfits, cheats, stat edits last.
-- Other modules: `attrs`, `physique` (levels, weight, vest, vest removal), `outfits`, `wardrobe` (grant + drop rows), `stats`, `cheats`, `checklist`. `examples/*_check.rs` run each feature on in-memory copies of the real saves.
+- GUI (src/main.rs, egui): left sidebar: slot list, then nav in three groups (Player: Overview, Money, Attributes, Outfits; World: Checklist, Collectibles, Cheats; Tools: Raw stats, Backups) with a pending-edit badge per entry. Bottom bar: status, Install N changes, Discard changes (reloads the slot). Collectibles tab: one card per CollItem (progress bar, Complete it checkbox, EXPERIMENTAL tag); Grab picks the writer in pply(). TABS order must match pending(). Per-tab code is a `*_tab` function; `pending()` counts edits per tab; `apply()` writes in this order: cash, stash, bank, checklist, attributes/levels/weight/vest, outfits, cheats, stat edits last.
+- Other modules: `collectibles` (magazines, watches, gold doubloons, meteorites), `hoops`, `attrs`, `physique` (levels, weight, vest, vest removal), `outfits`, `wardrobe` (grant + drop rows), `stats`, `cheats`, `checklist`. `examples/*_check.rs` run each feature on in-memory copies of the real saves.
 - `src/asav.rs` container crypto/checksums; `src/jsav.rs` sections; `src/money.rs` cash+stash; `src/slots.rs` slot discovery, install, backup, restore; `src/main.rs` GUI.
 - `tests/` need private fixtures in `fixtures/` (gitignored: real saves + expected outputs from the Python engine). Without them the tests fail; regenerate from your own saves.
 
@@ -36,5 +40,9 @@ Rust save editor for the GTA VI leak run through the "vodka launcher" 0.7.3. No 
 
 ## Next
 1. Report back on the not-yet-confirmed features above (outfits, wardrobe grant, levels/vest wear, stats editor).
-2. Port the checklist story % and the item-tracked lines (cards, WAiNK, styles, underwater, magazines).
-3. Release build: `cargo build --release`, exe at `target/release/gta6-editor.exe` (not committed).
+2. Optional ports (reference: save-garage engine/): magazine tattoos/hairstyles, cards, flamingos, hoops map categories (Discovery section). Underwater/WAiNK are not editable (146 scan entries unsplit). Story records edit is unproven (reference refuses it).
+3. Test the new collectibles writers (magazines, book swaps, watches, hoops, doubloons, meteorites) in game on a backup; doubloons and meteorites are experimental in the reference too.
+4. Release build: `cargo build --release`, exe at `target/release/gta6-editor.exe` (not committed).
+
+## License
+- GPL-3.0-only (LICENSE). This is a port of Save Garage, so its NOTICE terms apply: keep NOTICE, keep the line "Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)" in README.md and the app's About window (sidebar button), say it is a modified, unofficial version, never use the name Save Garage for it. Every .rs file carries an SPDX header.
