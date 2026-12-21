@@ -4,7 +4,7 @@ version = "3.0.2"
 edition = "2021"
 description = "Vault Save Editor: a save editor for GTA VI PC saves"
 license = "GPL-3.0-only"
-repository = "https://github.com/j0p3s/gta_pc_save_editor"
+repository = "https://github.com/j0p3s/gta_pc_vault_save_editor"
 
 [[bin]]
 name = "vault-save-editor"

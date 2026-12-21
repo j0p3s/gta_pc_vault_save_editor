@@ -934,7 +934,7 @@ impl eframe::App for App {
             ui.label("Also credited by Save Garage: gta6-save-editor by CoreyLyu76 and GTA-VI-61-CheatCodes-Unlocker by EizoVoid (the cheat mapping), both GPL v3.");
             ui.add_space(6.0);
             ui.label(RichText::new("Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto VI is their trademark and property.").small().color(MUTED));
-            ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta_pc_save_editor");
+            ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta_pc_vault_save_editor");
         });
         match action {
             Some("refresh") => self.refresh(),
