@@ -2,9 +2,13 @@
 
 Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No third-party tools needed.
 
+Current release: 3.0.2 (https://github.com/j0p3s/gta_pc_vault_save_editor/releases/tag/v3.0.2). Branch `main`, remote `origin`, local `user.email` set to the GitHub noreply address. The crate/lib name is still `gta6_editor`; the binary is `vault-save-editor`.
+
 ## Status
 - Done: ASAV decrypt/encrypt, JSAV edit, index (`1`) checksum, cash edit, safehouse stash edit, BuckMe bank (checking/savings, confirmed in game), 100% checklist counters (`src/checklist.rs`, untested in game), backups/restore, egui GUI "Vault Save Editor".
-- Tests (`cargo test --release`) pass: byte-identical rebuild of real saves; cash and stash edits byte-identical to the Save Lab (htsecurity) Python engine.
+- The GUI warns that in-game cheats stop saving and other features.
+- The completion figure in the editor is the weighted 35-line 100% total. The load menu shows story completion only (e.g. 46% there, 28% in the editor); both are correct.
+- Tests (`cargo test --release`, 13 passed at last run) pass: byte-identical rebuild of real saves; cash and stash edits byte-identical to the Save Lab (htsecurity) Python engine.
 - Verified in game with Rust-written saves: cash, bank, checklist, attributes, wallet creation, cheats, weight, vest removal. Not yet confirmed: levels/vest wear (one part reported not working, unspecified), outfits, wardrobe grant, stats editor.
 - Ported: checklist counters (confirmed in game); attributes (capacity bars, skills raise-only, special meter) in src/attrs.rs (confirmed in game).
 - Ported, untested in game: strength/cardio/focus levels and vest (full armour; wear = experimental) in src/physique.rs.
@@ -14,8 +18,8 @@ Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No 
 - Ported, confirmed in game: cheats tab (src/cheats.rs, src/cheats.json; unlock state bit 2 plus tracker complete; data from EizoVoid's GPL-3.0 unlocker via Save Garage).
 - Ported, confirmed in game: weight level (physique::set_weight, slider on the Attributes tab; forced to 0 at top strength).
 - Ported, confirmed in game: vest removal (physique::remove_vest + wardrobe::drop_wardrobe_rows; inventory rows, outfit kit, armour to 0).
-- Checklist read-only lines (checklist::read_only, shown under Read-only lines in the Checklist tab): story % is derived from ScriptGameCompletion type 1/3 records (verified: 43 records = 42.57% = stored) and not editable; cards, WAiNK, flamingos/playlists have no known counter; styles, magazines, underwater need the discovered-item data (save-garage collectibles2.py), not ported.
-- Saves: SARC0001 is a manual save, SARC0015 the autosave (title starts "(Autosave)"). They are independent files written at the same moment; The load menu lists only the manual save (SARC0001); editing it is confirmed in game.
+- Checklist read-only lines (checklist::read_only, shown under Read-only lines in the Checklist tab): story % is derived from ScriptGameCompletion type 1/3 records (verified: 43 records = 42.57% = stored) and not editable; cards, WAiNK, flamingos/playlists have no known counter; styles and underwater need the discovered-item data (save-garage collectibles2.py), not ported.
+- Saves: SARC0001 is a manual save, SARC0015 the autosave (title starts "(Autosave)"). They are independent files written at the same moment; The load menu shows both; editing the manual save is confirmed in game.
 - Ported, untested in game: collectibles (src/collectibles.rs, Collectibles tab): marks all magazines, books and comics (24 entries, stateFlags 5, timestamp 1) and luxury watches (34, timestamp = save time) found, raising the magazines/styles line and numcollected.collectibles. Offline check: examples/coll_check.rs. Book swaps (7, collectibles::Set::BookSwaps) are ported too, experimental. Magazines and book swaps do not touch numcollected.collectibles (only watches do, per the reference). Cards (480, src/carddata.rs keys from engine/carddata.py; collectibles::mark_cards) are ported too: (save time, 5, 1), numcollected.collectiblecards and .collectibles += n, card sets line to 15/15; card items are not added to the pockets (reference can, not ported). Not ported: magazine tattoos/hairstyles, flamingos, underwater (reference does not split the 146 scan entries).
 - Ported, experimental, untested in game: meteorites (collectibles::mark_meteorites): 303 InfiniteCollectibles entries (key family 0xd693c97f + %03d, all 303 distinct in the fixtures) written like gold doubloons. Items not added to the pockets.
 - Ported, untested in game: basketball hoops (src/hoops.rs, card on the Collectibles tab): all 100 found+scored bools, all-locations and county counters (49/18/14/14/5, county split from public maps, graded likely), checklist line, collectible entries (1, 5), shot stats raised to 100, Eris flag. Not ported: Discovery map categories (hoop markers stay on the map) and challenge trackers.
@@ -32,6 +36,7 @@ Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No 
 ## Layout
 - GUI (src/main.rs, egui): left sidebar: slot list, then nav in three groups (Player: Overview, Money, Attributes, Outfits; World: Checklist, Collectibles, Cheats; Tools: Raw stats, Backups) with a pending-edit badge per entry. Bottom bar: status, Install N changes, Discard changes (reloads the slot). Collectibles tab: one card per CollItem (progress bar, Complete it checkbox, EXPERIMENTAL tag); Grab picks the writer in pply(). TABS order must match pending(). Per-tab code is a `*_tab` function; `pending()` counts edits per tab; `apply()` writes in this order: cash, stash, bank, checklist, attributes/levels/weight/vest, outfits, cheats, stat edits last.
 - Other modules: `collectibles` (magazines, watches, gold doubloons, meteorites), `hoops`, `attrs`, `physique` (levels, weight, vest, vest removal), `outfits`, `wardrobe` (grant + drop rows), `stats`, `cheats`, `checklist`. `examples/*_check.rs` run each feature on in-memory copies of the real saves.
+- Tests: `tests/` (cash, stash, pairs, collectibles) plus 2 unit tests in `src/hoops.rs`.
 - `src/asav.rs` container crypto/checksums; `src/jsav.rs` sections; `src/money.rs` cash+stash; `src/slots.rs` slot discovery, install, backup, restore; `src/main.rs` GUI.
 - `tests/` need private fixtures in `fixtures/` (gitignored: real saves + expected outputs from the Python engine). Without them the tests fail; regenerate from your own saves.
 
@@ -41,7 +46,7 @@ Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No 
 ## Next
 1. Report back on the not-yet-confirmed features above (outfits, wardrobe grant, levels/vest wear, stats editor).
 2. Optional ports (reference: save-garage engine/): magazine tattoos/hairstyles, flamingos, card items in pockets, hoops map categories (Discovery section). Underwater/WAiNK are not editable (146 scan entries unsplit). Story records edit is unproven (reference refuses it).
-3. Test the new collectibles writers (magazines, book swaps, watches, hoops, doubloons, meteorites) in game on a backup; doubloons and meteorites are experimental in the reference too.
+3. Test the new collectibles writers (magazines, book swaps, watches, hoops, doubloons, meteorites, cards) in game on a backup; doubloons and meteorites are experimental in the reference too.
 4. Release build: `cargo build --release`, exe at `target/release/vault-save-editor.exe` (not committed).
 
 ## License
