@@ -443,18 +443,53 @@ pub struct BankItem {
     pub idx: usize,
     pub value: i64,
     pub savings: bool,
+    /// Highest balance this item can take.
+    pub max: i64,
 }
 
-/// The money row of each account's box: (is savings, row).
+/// Checking's own boxes, in the order the game fills them: (box item, money slot, capacity).
+/// The game adds them as the story raises the limit. Table from Save Garage's money.py.
+const CHECKING_BOXES: [(u32, u32, i64); 4] = [
+    (0x26457c8e, 0x006854cf, 15_000),
+    (0x33894998, 0x81cc2559, 85_000),
+    (0x00fc0216, 0x9e5f7b71, 400_000),
+    (0xdb44180c, 0x33aff5cf, 1_500_000),
+];
+const SEC_LEDGER: u32 = 0x6296c122;
+const LEDGER_CHECKING: &str = "$0x1e1e8a08";
+
+struct CheckingBox {
+    guid: i64,
+    slot: u32,
+    cap: i64,
+    row: Option<usize>,
+    qty: i64,
+}
+
+/// The checking boxes this inventory has, in fill order. Empty boxes are included: a $0 account has no money rows.
+fn checking_boxes(v: &Inv) -> Vec<CheckingBox> {
+    let (money, boxslot) = (name_hash(MONEY_ITEM) as i64, name_hash(BOX_SLOT) as i64);
+    let Some(r) = v.item.iter().position(|&i| i == name_hash("bank_checking") as i64) else { return vec![] };
+    let boxes = children(v, r);
+    CHECKING_BOXES
+        .iter()
+        .filter_map(|&(id, slot, cap)| {
+            let b = *boxes.iter().find(|&&b| v.slot[b] == boxslot && v.item[b] == id as i64)?;
+            let row = children(v, b).into_iter().find(|&c| v.item[c] == money);
+            let qty = row.map_or(0, |m| v.qty[m]);
+            Some(CheckingBox { guid: v.guid[b], slot, cap: cap.max(qty), row, qty })
+        })
+        .collect()
+}
+
+/// The money row of each Family Savings box: (is savings, row).
 fn bank_rows(v: &Inv) -> Vec<(bool, usize)> {
     let (money, boxslot) = (name_hash(MONEY_ITEM) as i64, name_hash(BOX_SLOT) as i64);
     let mut out = vec![];
-    for (root, savings) in [("bank_checking", false), ("bank_savings", true)] {
-        let Some(r) = v.item.iter().position(|&i| i == name_hash(root) as i64) else { continue };
-        for b in children(v, r).into_iter().filter(|&b| v.slot[b] == boxslot) {
-            if let Some(m) = children(v, b).into_iter().find(|&c| v.item[c] == money) {
-                out.push((savings, m));
-            }
+    let Some(r) = v.item.iter().position(|&i| i == name_hash("bank_savings") as i64) else { return out };
+    for b in children(v, r).into_iter().filter(|&b| v.slot[b] == boxslot) {
+        if let Some(m) = children(v, b).into_iter().find(|&c| v.item[c] == money) {
+            out.push((true, m));
         }
     }
     out
@@ -463,8 +498,13 @@ fn bank_rows(v: &Inv) -> Vec<(bool, usize)> {
 pub fn scan_bank(j: &Jsav) -> Result<Vec<BankItem>, String> {
     let mut out = vec![];
     for (n, v) in inventories(&j.secs[j.sec(SEC_INV)?])?.iter().enumerate() {
+        let boxes = checking_boxes(v);
+        if !boxes.is_empty() {
+            // one balance over all of checking's boxes; idx is unused
+            out.push(BankItem { inv: n, idx: NO_ROW, value: boxes.iter().map(|b| b.qty).sum(), savings: false, max: boxes.iter().map(|b| b.cap).sum() });
+        }
         for (savings, idx) in bank_rows(v) {
-            out.push(BankItem { inv: n, idx, value: v.qty[idx], savings });
+            out.push(BankItem { inv: n, idx, value: v.qty[idx], savings, max: BANK_MAX });
         }
     }
     Ok(out)
@@ -472,7 +512,7 @@ pub fn scan_bank(j: &Jsav) -> Result<Vec<BankItem>, String> {
 
 /// Sets one account balance (as returned by `scan_bank`), capped at `BANK_MAX`, and keeps the stats mirrors in step.
 pub fn set_bank(j: &mut Jsav, item: &BankItem, new: i64) -> Result<i64, String> {
-    let nv = new.clamp(0, BANK_MAX);
+    let nv = new.clamp(0, item.max);
     let cur = scan_bank(j)?;
     if !cur.iter().any(|c| c.inv == item.inv && c.idx == item.idx && c.value == item.value && c.savings == item.savings) {
         return Err("bank account changed since it was read".into());
@@ -481,7 +521,12 @@ pub fn set_bank(j: &mut Jsav, item: &BankItem, new: i64) -> Result<i64, String> 
         return Ok(nv);
     }
     let i_inv = j.sec(SEC_INV)?;
-    j.secs[i_inv] = set_at(&j.secs[i_inv], qty_span(&j.secs[i_inv], item.inv)?, item.idx, item.value, nv)?;
+    if item.savings {
+        j.secs[i_inv] = set_at(&j.secs[i_inv], qty_span(&j.secs[i_inv], item.inv)?, item.idx, item.value, nv)?;
+    } else {
+        fill_checking(j, item.inv, nv)?;
+        set_checking_ledger(j, nv)?;
+    }
     let mut st = Stats::load(j)?;
     let (name, usual) = if item.savings { ("moneyownednowsavings", USUAL_SAVINGS) } else { ("moneyownednowbank", USUAL_BANK) };
     let base = st.base(name, usual);
@@ -490,4 +535,48 @@ pub fn set_bank(j: &mut Jsav, item: &BankItem, new: i64) -> Result<i64, String> 
         st.mirror_in(j, rows, inv_i, item.value, nv, !item.savings)?;
     }
     Ok(nv)
+}
+
+/// Spreads `total` over checking's boxes in fill order, creating the money rows that do not exist yet.
+fn fill_checking(j: &mut Jsav, inv: usize, total: i64) -> Result<(), String> {
+    let i_inv = j.sec(SEC_INV)?;
+    let boxes = checking_boxes(inventories(&j.secs[i_inv])?.get(inv).ok_or("inventory missing")?);
+    let mut left = total;
+    for b in boxes {
+        let amount = left.min(b.cap);
+        left -= amount;
+        match b.row {
+            Some(row) if b.qty != amount => {
+                j.secs[i_inv] = set_at(&j.secs[i_inv], qty_span(&j.secs[i_inv], inv)?, row, b.qty, amount)?;
+            }
+            None if amount > 0 => crate::wardrobe::add_rows(j, inv, 1, b.guid, &[(name_hash(MONEY_ITEM), b.slot, amount)])?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The newest checking ledger entry holds the running balance (one account for both characters).
+/// Its amount moves by the same difference. A save without ledger entries is left alone.
+fn set_checking_ledger(j: &mut Jsav, balance: i64) -> Result<(), String> {
+    let Ok(i) = j.sec(SEC_LEDGER) else { return Ok(()) };
+    let v: Value = serde_json::from_slice(&j.secs[i]).map_err(|e| e.to_string())?;
+    let entries = v["$0x24d043f2"]["$0x6296c122"]["$0x45a134ec"][LEDGER_CHECKING].as_array();
+    let last = entries
+        .into_iter()
+        .flatten()
+        .filter(|l| matches!(l["$0x6d0bd92f"].as_u64(), Some(0xc0000002 | 0xc0000003)))
+        .max_by_key(|l| l["$0x9d8e7980"].as_i64());
+    let Some(last) = last else { return Ok(()) };
+    let (Some(id), Some(delta), Some(old)) = (last["$0x9d8e7980"].as_i64(), last["$0xa662d8be"].as_i64(), last["$0x818f6f6d"].as_i64()) else {
+        return Err("bank ledger layout changed".into());
+    };
+    let txt = &j.secs[i];
+    let start = find(txt, format!("\"{LEDGER_CHECKING}\":[").as_bytes(), 0)?;
+    let entry = find(txt, format!("\"$0x9d8e7980\":{id},").as_bytes(), start)?;
+    let was = format!("\"$0xa662d8be\":{delta},\"$0x818f6f6d\":{old}}}");
+    let at = find(txt, was.as_bytes(), entry)?;
+    let now = format!("\"$0xa662d8be\":{},\"$0x818f6f6d\":{balance}}}", delta + balance - old);
+    j.secs[i] = [&txt[..at], now.as_bytes(), &txt[at + was.len()..]].concat();
+    Ok(())
 }

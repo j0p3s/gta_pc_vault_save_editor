@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "gta6-editor"
-version = "3.0.2"
+version = "3.1.0"
 dependencies = [
  "aes",
  "eframe",

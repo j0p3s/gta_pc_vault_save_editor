@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #![windows_subsystem = "windows"]
 use eframe::egui::{self, Color32, RichText};
-use gta6_editor::{asav, attrs, cheats, checklist, collectibles, hoops, jsav::Jsav, money, outfits, physique, slots, stats, wardrobe};
+use gta6_editor::{asav, attrs, cheats, checklist, collectibles, hoops, jsav::Jsav, money, outfits, physique, slots, stats, update, wardrobe};
 
 const BG: Color32 = Color32::from_rgb(14, 9, 28);
 const PANEL: Color32 = Color32::from_rgb(24, 16, 46);
@@ -106,13 +106,53 @@ struct App {
     confirm_restore: Option<usize>,
     tab: Tab,
     show_credits: bool,
+    update: Update,
+}
+
+enum Update {
+    Idle,
+    Busy(&'static str, std::sync::mpsc::Receiver<Update>),
+    UpToDate,
+    Available(String),
+    Ready(Vec<u8>),
+    Failed(String),
 }
 
 impl App {
     fn new() -> App {
-        let mut a = App { slots: vec![], titles: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None, tab: Tab::Overview, show_credits: false };
+        let mut a = App { slots: vec![], titles: vec![], sel: 0, loaded: None, backups: vec![], status: (true, String::new()), confirm_restore: None, tab: Tab::Overview, show_credits: false, update: Update::Idle };
         a.refresh();
         a
+    }
+
+    /// Runs `job` on a thread so the window keeps drawing.
+    fn background(&mut self, ctx: &egui::Context, label: &'static str, job: impl FnOnce() -> Update + Send + 'static) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+            ctx.request_repaint();
+        });
+        self.update = Update::Busy(label, rx);
+    }
+
+    /// Picks up a finished background job; a verified download replaces the exe and restarts.
+    fn poll_update(&mut self) {
+        let Update::Busy(_, rx) = &self.update else { return };
+        let Ok(next) = rx.try_recv() else { return };
+        self.update = match next {
+            Update::Ready(bytes) => {
+                let done = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| {
+                    update::swap(&exe, &bytes)?;
+                    std::process::Command::new(&exe).spawn().map_err(|e| format!("updated, but could not restart: {e}"))
+                });
+                match done {
+                    Ok(_) => std::process::exit(0),
+                    Err(e) => Update::Failed(e),
+                }
+            }
+            other => other,
+        };
     }
 
     fn say(&mut self, ok: bool, m: impl Into<String>) {
@@ -397,7 +437,7 @@ fn overview_tab(ui: &mut egui::Ui, l: &mut Loaded, total: usize) {
             if ui.button("Max all money").clicked() {
                 for (c, n) in &mut l.cash { let _ = c; *n = money::CASH_MAX; }
                 for (c, n) in &mut l.stash { *n = c.max; }
-                for (_, n) in &mut l.bank { *n = money::BANK_MAX; }
+                for (b, n) in &mut l.bank { *n = b.max; }
             }
             if ui.button("Max bars and skills").clicked() {
                 for e in &mut l.attrs {
@@ -481,8 +521,12 @@ fn money_tab(ui: &mut egui::Ui, l: &mut Loaded) {
                 }
                 for (item, new) in l.bank.iter_mut().filter(|(c, _)| c.inv == w) {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(format!("BUCKME {}", if item.savings { "SAVINGS" } else { "CHECKING" })).small().color(MUTED));
-                    money_row(ui, new, item.value, money::BANK_MAX, &[0, 100000, money::BANK_MAX]);
+                    ui.label(RichText::new(if item.savings { "FAMILY SAVINGS" } else { "BUCKME CHECKING  (shared by both)" }).small().color(MUTED));
+                    money_row(ui, new, item.value, item.max, &[0, 5000, item.max]);
+                }
+                if !l.bank.iter().any(|(c, _)| c.inv == w) && l.bank.iter().any(|(c, _)| !c.savings) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("BuckMe checking is shared. Edit it on the other character's card.").small().color(MUTED));
                 }
             });
         }
@@ -779,6 +823,7 @@ impl eframe::App for App {
         let mut action: Option<&str> = None;
         let counts = self.loaded.as_ref().map(pending).unwrap_or([0; 9]);
         let total: usize = counts.iter().sum();
+        self.poll_update();
 
         egui::Panel::left("slots").exact_size(240.0).frame(egui::Frame::new().fill(PANEL).inner_margin(16)).show(ui, |ui| {
             ui.label(RichText::new("VAULT").size(30.0).strong().color(PINK));
@@ -923,6 +968,7 @@ impl eframe::App for App {
                 }
             });
         });
+        let (mut check_now, mut update_to) = (false, None);
         egui::Window::new("About Vault Save Editor").open(&mut self.show_credits).collapsible(false).default_width(480.0).show(ui.ctx(), |ui| {
             ui.label("Vault Save Editor, a save editor for GTA VI PC saves. Free software under the GNU General Public License version 3 only; it comes with no warranty.");
             ui.add_space(6.0);
@@ -935,7 +981,51 @@ impl eframe::App for App {
             ui.add_space(6.0);
             ui.label(RichText::new("Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto VI is their trademark and property.").small().color(MUTED));
             ui.hyperlink_to("Source code and license", "https://github.com/j0p3s/gta_pc_vault_save_editor");
+            ui.separator();
+            ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            match &self.update {
+                Update::Busy(label, _) => {
+                    ui.spinner();
+                    ui.label(*label);
+                }
+                Update::Available(v) => {
+                    ui.label(format!("Version {v} is available."));
+                    if total > 0 {
+                        ui.label(RichText::new("Install or discard your pending changes first: updating restarts the editor.").color(MUTED));
+                    }
+                    if ui.add_enabled(total == 0, egui::Button::new("Update and restart")).clicked() {
+                        update_to = Some(v.clone());
+                    }
+                }
+                state => {
+                    match state {
+                        Update::UpToDate => {
+                            ui.label("You have the latest version.");
+                        }
+                        Update::Failed(e) => {
+                            ui.label(RichText::new(e).color(RED));
+                        }
+                        _ => {}
+                    }
+                    if ui.button("Check for updates").on_hover_text("Contacts github.com. Nothing is sent about your saves.").clicked() {
+                        check_now = true;
+                    }
+                }
+            }
         });
+        if check_now {
+            self.background(ui.ctx(), "Checking...", || match update::check(env!("CARGO_PKG_VERSION")) {
+                Ok(Some(v)) => Update::Available(v),
+                Ok(None) => Update::UpToDate,
+                Err(e) => Update::Failed(e),
+            });
+        }
+        if let Some(v) = update_to {
+            self.background(ui.ctx(), "Downloading...", move || match update::download(&v) {
+                Ok(bytes) => Update::Ready(bytes),
+                Err(e) => Update::Failed(e),
+            });
+        }
         match action {
             Some("refresh") => self.refresh(),
             Some("load") => match self.load() {
@@ -959,6 +1049,7 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    update::cleanup();
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vault Save Editor"),
         ..Default::default()

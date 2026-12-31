@@ -14,7 +14,8 @@ Each feature is tagged by how far it has been checked.
 
 | Feature | Status |
 | --- | --- |
-| Cash wallet, safehouse stash, BuckMe bank (checking and savings) | confirmed in game |
+| Cash wallet, safehouse stash, Family Savings | confirmed in game |
+| BuckMe checking (shared by both characters), including an empty account | ported, untested |
 | Checklist counters (stunts, challenges, activities, fencing, ...) | confirmed in game |
 | Attributes: capacity bars, skills (raise only), special meter | confirmed in game |
 | Cheats unlock | confirmed in game |
@@ -43,9 +44,12 @@ Experimental features copy what the reference marks experimental. Please try the
 ## Use
 
 1. Download or build `vault-save-editor.exe` and run it.
-2. Pick a slot on the left (the one without "(Autosave)" is the one the load menu lists) and press **Load slot**.
+2. Pick a slot on the left (manual saves and autosaves are separate files) and press **Load slot**.
 3. Change things in the tabs. The sidebar shows how many edits are pending per tab.
 4. Press **Install N changes**, then load the game.
+
+Updates: open **About** and press **Check for updates**. The editor contacts github.com only then, checks the
+download against the release's SHA-256 and restarts.
 
 ## Build
 

@@ -2,7 +2,7 @@
 
 Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No third-party tools needed.
 
-Current release: 3.0.2 (https://github.com/j0p3s/gta_pc_vault_save_editor/releases/tag/v3.0.2). Branch `main`, remote `origin`, local `user.email` set to the GitHub noreply address. The crate/lib name is still `gta6_editor`; the binary is `vault-save-editor`.
+Current release: 3.1.0 (https://github.com/j0p3s/gta_pc_vault_save_editor/releases/tag/v3.1.0). Branch `main`, remote `origin`, local `user.email` set to the GitHub noreply address. The crate/lib name is still `gta6_editor`; the binary is `vault-save-editor`.
 
 ## Status
 - Done: ASAV decrypt/encrypt, JSAV edit, index (`1`) checksum, cash edit, safehouse stash edit, BuckMe bank (checking/savings, confirmed in game), 100% checklist counters (`src/checklist.rs`, untested in game), backups/restore, egui GUI "Vault Save Editor".
@@ -14,6 +14,7 @@ Current release: 3.0.2 (https://github.com/j0p3s/gta_pc_vault_save_editor/releas
 - Ported, untested in game: strength/cardio/focus levels and vest (full armour; wear = experimental) in src/physique.rs.
 - Ported, untested in game: saved-outfit slots (src/outfits.rs, src/outfits.json); picking one adds its missing clothes to the wardrobe (src/wardrobe.rs, src/garments.json; untested in game).
 - An empty wallet (box, no cash row) shows as $0 and its row is created on edit (money.rs NO_ROW); confirmed in game.
+- Ported, untested in game: shared BuckMe checking (money.rs checking_boxes): one balance over checking's boxes, shown even at $0, money rows created on edit, capped by the boxes present; the newest checking ledger entry is kept in step. Family Savings stays one field per box.
 - Ported, untested in game: raw stats editor with search (src/stats.rs, src/statnames.json).
 - Ported, confirmed in game: cheats tab (src/cheats.rs, src/cheats.json; unlock state bit 2 plus tracker complete; data from EizoVoid's GPL-3.0 unlocker via Save Garage).
 - Ported, confirmed in game: weight level (physique::set_weight, slider on the Attributes tab; forced to 0 at top strength).
@@ -39,6 +40,8 @@ Current release: 3.0.2 (https://github.com/j0p3s/gta_pc_vault_save_editor/releas
 - Tests: `tests/` (cash, stash, pairs, collectibles) plus 2 unit tests in `src/hoops.rs`.
 - `src/asav.rs` container crypto/checksums; `src/jsav.rs` sections; `src/money.rs` cash+stash; `src/slots.rs` slot discovery, install, backup, restore; `src/main.rs` GUI.
 - `tests/` need private fixtures in `fixtures/` (gitignored: real saves + expected outputs from the Python engine). Without them the tests fail; regenerate from your own saves.
+
+- Updater (src/update.rs): button in the About window; reads the latest GitHub release with System32 curl.exe, downloads `VaultSaveEditor-windows-x64.exe` and checks it against `.sha256`, renames the running exe to `.old` and restarts. Every release from 3.1.0 on must carry those two assets under exactly those names, plus the zip for new users.
 
 ## Safety
 - Install refuses if the game/launcher runs or the slot changed since load; always makes a backup in `Documents\gta6-save-backups`.

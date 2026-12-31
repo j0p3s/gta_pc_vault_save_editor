@@ -107,8 +107,17 @@ fn sha256_compress(s: &mut [u32; 8], block: &[u8]) {
 
 /// SHA-256 continued from a state that has already absorbed one 64-byte block.
 fn sha256_resume(init: [u32; 8], msg: &[u8]) -> [u8; 32] {
+    sha256_from(init, 64, msg)
+}
+
+/// Plain SHA-256.
+pub fn sha256(msg: &[u8]) -> [u8; 32] {
+    sha256_from([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], 0, msg)
+}
+
+fn sha256_from(init: [u32; 8], absorbed: u64, msg: &[u8]) -> [u8; 32] {
     let mut s = init;
-    let total = 64 + msg.len() as u64;
+    let total = absorbed + msg.len() as u64;
     let mut padded = msg.to_vec();
     padded.push(0x80);
     while (padded.len() + 64) % 64 != 56 {
