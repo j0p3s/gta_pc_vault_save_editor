@@ -326,6 +326,18 @@ impl App {
         Ok(format!("Installed. Backup: {}", backup.display()))
     }
 
+    /// Writes the selected slot's decrypted data (JSAV), as it is on disk now, to Documents.
+    fn export(&self) -> Result<String, String> {
+        let slot = self.slots.get(self.sel).ok_or("no slot")?;
+        let raw = std::fs::read(slot.folder.join("0")).map_err(|e| e.to_string())?;
+        let data = asav::decrypt_save(&raw)?.jsav;
+        let dir = std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Documents\\gta6-save-exports");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("{}_v{}.jsav", slot.name, slot.version));
+        std::fs::write(&path, data).map_err(|e| e.to_string())?;
+        Ok(format!("Saved unencrypted copy: {}", path.display()))
+    }
+
     fn restore(&mut self, i: usize) -> Result<String, String> {
         if slots::game_running() {
             return Err("Close the game and the launcher first.".into());
@@ -947,6 +959,13 @@ impl eframe::App for App {
                 if tab == Tab::Backups {
                     heading(ui, "Backups", "Every install first copies the slot to Documents\\gta6-save-backups.");
                     card(ui, |ui| {
+                        if ui.add_enabled(!self.slots.is_empty(), egui::Button::new("Save unencrypted copy"))
+                            .on_hover_text("Decrypted data of the selected slot as it is on disk, without pending edits. Saved to Documents\\gta6-save-exports. The game cannot load it.")
+                            .clicked()
+                        {
+                            action = Some("export");
+                        }
+                        ui.separator();
                         if self.backups.is_empty() {
                             ui.label(RichText::new("None yet.").color(MUTED));
                         }
@@ -1036,6 +1055,10 @@ impl eframe::App for App {
                 Ok(m) => { let _ = self.load(); self.reload_backups(); self.say(true, m) }
                 Err(e) => self.say(false, format!("Error: {e}")),
             },
+            Some("export") => match self.export() {
+                Ok(m) => self.say(true, m),
+                Err(e) => self.say(false, format!("Error: {e}")),
+            },
             Some("restore") => {
                 let i = self.confirm_restore.take().unwrap_or(0);
                 match self.restore(i) {
@@ -1051,7 +1074,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     update::cleanup();
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vault Save Editor"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([860.0, 560.0]).with_title("Vault Save Editor").with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("assets/icon.png")),
         ..Default::default()
     };
     eframe::run_native("Vault Save Editor", opts, Box::new(|cc| {

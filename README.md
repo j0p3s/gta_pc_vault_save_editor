@@ -48,6 +48,10 @@ Experimental features copy what the reference marks experimental. Please try the
 3. Change things in the tabs. The sidebar shows how many edits are pending per tab.
 4. Press **Install N changes**, then load the game.
 
+Export: **Backups > Save unencrypted copy** writes the selected slot's decrypted data (JSAV) to
+`Documents\gta6-save-exports`, for inspecting or comparing saves. It holds the save as it is on disk, without
+pending edits. The game cannot load it, and the editor cannot import it.
+
 Updates: open **About** and press **Check for updates**. The editor contacts github.com only then, checks the
 download against the release's SHA-256 and restarts.
 
@@ -58,6 +62,8 @@ cargo build --release
 ```
 
 The exe is `target/release/vault-save-editor.exe`.
+
+Release builds set `RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~` so the exe does not carry the builder's user name.
 
 ## Tests
 

@@ -2,13 +2,13 @@
 
 Rust save editor for GTA VI PC saves (tested with the vodka launcher 0.7.3). No third-party tools needed.
 
-Current release: 3.1.0 (https://github.com/j0p3s/gta_pc_vault_save_editor/releases/tag/v3.1.0). Branch `main`, remote `origin`, local `user.email` set to the GitHub noreply address. The crate/lib name is still `gta6_editor`; the binary is `vault-save-editor`.
+Current release: 3.2.0 (https://github.com/j0p3s/gta_pc_vault_save_editor/releases/tag/v3.2.0). Branch `main`, remote `origin`, local `user.email` set to the GitHub noreply address. The crate/lib name is still `gta6_editor`; the binary is `vault-save-editor`.
 
 ## Status
 - Done: ASAV decrypt/encrypt, JSAV edit, index (`1`) checksum, cash edit, safehouse stash edit, BuckMe bank (checking/savings, confirmed in game), 100% checklist counters (`src/checklist.rs`, untested in game), backups/restore, egui GUI "Vault Save Editor".
 - The GUI warns that in-game cheats stop saving and other features.
 - The completion figure in the editor is the weighted 35-line 100% total. The load menu shows story completion only (e.g. 46% there, 28% in the editor); both are correct.
-- Tests (`cargo test --release`, 13 passed at last run) pass: byte-identical rebuild of real saves; cash and stash edits byte-identical to the Save Lab (htsecurity) Python engine.
+- Tests (`cargo test --release`, 15 passed at last run) pass: byte-identical rebuild of real saves; cash and stash edits byte-identical to the Save Lab (htsecurity) Python engine.
 - Verified in game with Rust-written saves: cash, bank, checklist, attributes, wallet creation, cheats, weight, vest removal. Not yet confirmed: levels/vest wear (one part reported not working, unspecified), outfits, wardrobe grant, stats editor.
 - Ported: checklist counters (confirmed in game); attributes (capacity bars, skills raise-only, special meter) in src/attrs.rs (confirmed in game).
 - Ported, untested in game: strength/cardio/focus levels and vest (full armour; wear = experimental) in src/physique.rs.
@@ -37,11 +37,14 @@ Current release: 3.1.0 (https://github.com/j0p3s/gta_pc_vault_save_editor/releas
 ## Layout
 - GUI (src/main.rs, egui): left sidebar: slot list, then nav in three groups (Player: Overview, Money, Attributes, Outfits; World: Checklist, Collectibles, Cheats; Tools: Raw stats, Backups) with a pending-edit badge per entry. Bottom bar: status, Install N changes, Discard changes (reloads the slot). Collectibles tab: one card per CollItem (progress bar, Complete it checkbox, EXPERIMENTAL tag); Grab picks the writer in pply(). TABS order must match pending(). Per-tab code is a `*_tab` function; `pending()` counts edits per tab; `apply()` writes in this order: cash, stash, bank, checklist, attributes/levels/weight/vest, outfits, cheats, stat edits last.
 - Other modules: `collectibles` (magazines, watches, gold doubloons, meteorites), `hoops`, `attrs`, `physique` (levels, weight, vest, vest removal), `outfits`, `wardrobe` (grant + drop rows), `stats`, `cheats`, `checklist`. `examples/*_check.rs` run each feature on in-memory copies of the real saves.
-- Tests: `tests/` (cash, stash, pairs, collectibles) plus 2 unit tests in `src/hoops.rs`.
+- Tests: `tests/` (cash, stash, pairs, collectibles) plus 2 unit tests each in `src/hoops.rs` and `src/update.rs`.
 - `src/asav.rs` container crypto/checksums; `src/jsav.rs` sections; `src/money.rs` cash+stash; `src/slots.rs` slot discovery, install, backup, restore; `src/main.rs` GUI.
 - `tests/` need private fixtures in `fixtures/` (gitignored: real saves + expected outputs from the Python engine). Without them the tests fail; regenerate from your own saves.
 
 - Updater (src/update.rs): button in the About window; reads the latest GitHub release with System32 curl.exe, downloads `VaultSaveEditor-windows-x64.exe` and checks it against `.sha256`, renames the running exe to `.old` and restarts. Every release from 3.1.0 on must carry those two assets under exactly those names, plus the zip for new users.
+- Export (main.rs App::export): Backups tab, writes the decrypted JSAV of the selected slot to `Documents\gta6-save-exports\<slot>_v<N>.jsav`. There is no import.
+- Icon: original art drawn by `assets/icon.py` (icon.ico embedded in the exe by build.rs/winresource, icon.png for the window). Do not use Rockstar logos or artwork.
+- The repository is public, so the updater reads releases without signing in. It was checked against the live 3.1.0 release (check and verified download); the restart step has not been exercised.
 
 ## Safety
 - Install refuses if the game/launcher runs or the slot changed since load; always makes a backup in `Documents\gta6-save-backups`.
@@ -50,7 +53,7 @@ Current release: 3.1.0 (https://github.com/j0p3s/gta_pc_vault_save_editor/releas
 1. Report back on the not-yet-confirmed features above (outfits, wardrobe grant, levels/vest wear, stats editor).
 2. Optional ports (reference: save-garage engine/): magazine tattoos/hairstyles, flamingos, card items in pockets, hoops map categories (Discovery section). Underwater/WAiNK are not editable (146 scan entries unsplit). Story records edit is unproven (reference refuses it).
 3. Test the new collectibles writers (magazines, book swaps, watches, hoops, doubloons, meteorites, cards) in game on a backup; doubloons and meteorites are experimental in the reference too.
-4. Release build: `cargo build --release`, exe at `target/release/vault-save-editor.exe` (not committed).
+4. Release build: set `RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~`, then `cargo build --release`, exe at `target/release/vault-save-editor.exe` (not committed). Releases 3.1.0 and older contain the builder's user name in panic paths.
 
 ## License
 - GPL-3.0-only (LICENSE). This is a port of Save Garage, so its NOTICE terms apply: keep NOTICE, keep the line "Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage)" in README.md and the app's About window (sidebar button), say it is a modified, unofficial version, never use the name Save Garage for it. Every .rs file carries an SPDX header.
